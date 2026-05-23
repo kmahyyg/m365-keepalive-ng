@@ -10,7 +10,7 @@ backend:
 	cd backend && go build -o ../bin/m365keepalive .
 
 clean:
-	rm -rf frontend/dist backend/static bin/
+	rm -rf frontend/dist frontend/.svelte-kit backend/static bin/
 
 dev-backend:
 	cd backend && go run .

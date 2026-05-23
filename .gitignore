@@ -1,4 +1,5 @@
 bin/
 frontend/node_modules/
 frontend/dist/
+frontend/.svelte-kit/
 backend/static/
