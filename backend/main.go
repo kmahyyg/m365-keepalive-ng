@@ -1,0 +1,109 @@
+package main
+
+import (
+	"embed"
+	"flag"
+	"fmt"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"m365dev-keepalive-ng/internal/api"
+	"m365dev-keepalive-ng/internal/auth"
+	"m365dev-keepalive-ng/internal/db"
+	"m365dev-keepalive-ng/internal/graph"
+	"m365dev-keepalive-ng/internal/logger"
+	"m365dev-keepalive-ng/internal/oauth"
+	"m365dev-keepalive-ng/internal/scheduler"
+
+	"github.com/go-chi/chi/v5"
+)
+
+//go:embed static
+var staticFiles embed.FS
+
+func main() {
+	port := flag.Int("port", 18080, "HTTP listen port")
+	dbPath := flag.String("db", defaultDBPath(), "SQLite database path")
+	flag.Parse()
+
+	database, err := db.Open(*dbPath)
+	if err != nil {
+		log.Fatalf("open database: %v", err)
+	}
+	defer database.Close()
+
+	log := logger.New(database)
+	authSvc := auth.New(database)
+	oauthSvc := oauth.New(database)
+	graphClient := graph.New(oauthSvc, database, log)
+	sched := scheduler.New(graphClient, database, log)
+
+	if err := sched.Start(); err != nil {
+		log.Error("startup", "scheduler start failed", map[string]any{"error": err.Error()})
+	}
+	defer sched.Stop()
+
+	srv := api.NewServer(database, authSvc, oauthSvc, graphClient, sched, log)
+
+	r := chi.NewRouter()
+	r.Mount("/api", srv.Router())
+
+	// Serve embedded frontend for all non-API routes
+	staticFS, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		log.Error("startup", "embed static files", map[string]any{"error": err.Error()})
+		os.Exit(1)
+	}
+	fileServer := http.FileServer(http.FS(staticFS))
+	r.Get("/*", func(w http.ResponseWriter, req *http.Request) {
+		// SPA fallback: serve index.html for unknown paths
+		_, statErr := fs.Stat(staticFS, req.URL.Path[1:])
+		if req.URL.Path != "/" && statErr != nil {
+			req.URL.Path = "/"
+		}
+		fileServer.ServeHTTP(w, req)
+	})
+
+	addr := fmt.Sprintf(":%d", *port)
+	appURL := fmt.Sprintf("http://localhost:%d", *port)
+
+	fmt.Printf("m365keepalive starting on %s\n", appURL)
+
+	// Open browser after a short delay to let the server start
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		openBrowser(appURL)
+	}()
+
+	if err := http.ListenAndServe(addr, r); err != nil {
+		log.Error("startup", "server error", map[string]any{"error": err.Error()})
+		os.Exit(1)
+	}
+}
+
+func defaultDBPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "m365keepalive.db"
+	}
+	return filepath.Join(home, ".m365keepalive", "data.db")
+}
+
+func openBrowser(url string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", url)
+	case "windows":
+		cmd = exec.Command("cmd", "/c", "start", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	_ = cmd.Start()
+}
