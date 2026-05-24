@@ -22,17 +22,20 @@ Backend CLI flags (defaults shown):
 ./bin/m365keepalive --port 18080 --db ~/.m365keepalive/data.db
 ```
 
-There are no tests in this project currently.
+Run the one existing backend test:
+```sh
+cd backend && go test ./...
+```
 
 ## Architecture
 
 Single-binary Go server with an embedded SvelteKit SPA. The frontend is built as a static site (adapter-static), copied into `backend/static/`, and embedded via `//go:embed all:static` at compile time.
 
-**Backend** (`backend/`): Go 1.25, chi router, pure-Go SQLite (modernc.org/sqlite), robfig/cron scheduler. All packages live under `internal/` — no exported library API. The dependency graph flows one way: `main` -> `api` -> `{auth, oauth, graph, scheduler}` -> `{db, logger}`.
+**Backend** (`backend/`): Go 1.25, chi router, pure-Go SQLite (modernc.org/sqlite). All packages live under `internal/` — no exported library API. The dependency graph flows one way: `main` -> `api` -> `{auth, oauth, graph, scheduler}` -> `{db, logger}`.
 
 **Frontend** (`frontend/`): SvelteKit 2 + Svelte 5, Tailwind CSS v4 + DaisyUI v5, TypeScript. Built as a fully client-side SPA with `fallback: 'index.html'`. During development, Vite proxies `/api` to the Go backend.
 
-**Data flow**: The scheduler runs cron jobs that call `graph.Client.RunTaskByID`, which fetches an OAuth token via `oauth.Service`, hits the MS Graph API, and logs results. The web UI is a CRUD interface over oauth_apps and tasks, plus log viewing.
+**Data flow**: The scheduler runs per-app goroutine workers that fire on each app's `interval_seconds` timer. Each tick picks a random API key from `SelectedAPIKeys` (global config) and calls `graph.Client.RunTaskAPI`. The manual run endpoint (`POST /tasks/{id}/run`) calls `RunTaskByID`, which always uses `Catalog[0].Key`. Workers check `isWorkingTime` before executing — calls outside configured weekdays/hours are silently skipped.
 
 **Key design decisions**:
 - All timestamps are stored as integer unix epoch seconds (not RFC3339 strings)
@@ -40,6 +43,9 @@ Single-binary Go server with an embedded SvelteKit SPA. The frontend is built as
 - OAuth uses Client Credentials flow (no user-interactive auth)
 - The graph task catalog is a hardcoded slice in `graph/graph.go` — adding a new GET endpoint means adding to `Catalog`; complex multi-step tasks (write operations) use a `RunFunc` callback pattern defined in `graph/complex_tasks.go`
 - Session tokens are stored in `app_config` table, not a separate sessions table
+- Auth is single-user, single-session: every login clears all existing sessions
+- Each `oauth_app` can have at most one `task` (enforced in `createTask`)
+- Schema validation runs on DB open; if the schema is incompatible (e.g. old `api_key`/`cron_expr` columns on `tasks`, or missing `interval_seconds` on `oauth_apps`), startup fails with a fatal error — delete and recreate the DB
 
 ## Extending the Graph API
 
