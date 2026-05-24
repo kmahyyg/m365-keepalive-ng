@@ -14,8 +14,10 @@ import (
 )
 
 const (
-	globalConfigKey        = "global_config"
-	defaultIntervalSeconds = 180
+	globalConfigKey               = "global_config"
+	defaultIntervalSeconds        = 180
+	minScheduledTaskJitterSeconds = 1
+	maxScheduledTaskJitterSeconds = 5
 )
 
 type globalConfig struct {
@@ -170,7 +172,15 @@ func (s *Scheduler) runWorker(ctx context.Context, taskID string) {
 			continue
 		}
 		apiKey := cfg.SelectedAPIKeys[rand.IntN(len(cfg.SelectedAPIKeys))]
-		s.schedLogger.Scheduler("job_start", map[string]any{"task_id": taskID, "app_id": app.ID, "api_key": apiKey})
+		jitterSeconds := randomScheduledTaskJitterSeconds()
+		s.schedLogger.Scheduler("job_start", map[string]any{"task_id": taskID, "app_id": app.ID, "api_key": apiKey, "jitter_seconds": jitterSeconds})
+		jitter := time.NewTimer(time.Duration(jitterSeconds) * time.Second)
+		select {
+		case <-ctx.Done():
+			jitter.Stop()
+			return
+		case <-jitter.C:
+		}
 		if err := s.client.RunTaskAPI(task, apiKey); err != nil {
 			s.schedLogger.Error("scheduler", "task failed", map[string]any{"task_id": taskID, "app_id": app.ID, "api_key": apiKey, "error": err.Error()})
 			continue
@@ -201,6 +211,10 @@ func (s *Scheduler) loadTaskRuntime(taskID string) (*db.Task, *db.OAuthApp, time
 		seconds = 3
 	}
 	return task, app, time.Duration(seconds) * time.Second, nil
+}
+
+func randomScheduledTaskJitterSeconds() int {
+	return minScheduledTaskJitterSeconds + rand.IntN(maxScheduledTaskJitterSeconds-minScheduledTaskJitterSeconds+1)
 }
 
 func (s *Scheduler) loadGlobalConfig() (globalConfig, error) {
