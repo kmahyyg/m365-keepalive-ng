@@ -316,6 +316,15 @@ func (d *DB) LogCount(eventType string) (int, error) {
 	return count, err
 }
 
+// LogDeleteBefore deletes all log entries with ts < beforeUnix and returns the count deleted.
+func (d *DB) LogDeleteBefore(beforeUnix int64) (int64, error) {
+	res, err := d.Exec(`DELETE FROM activity_logs WHERE ts < ?`, beforeUnix)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 func boolToInt(b bool) int {
 	if b {
 		return 1

@@ -12,6 +12,7 @@
 	let loading = $state(true);
 	let error = $state('');
 	let expandedId = $state<number | null>(null);
+	let cleaning = $state(false);
 
 	let totalPages = $derived(Math.ceil(total / PAGE_SIZE) || 1);
 
@@ -68,6 +69,20 @@
 	function toggleExpand(id: number) {
 		expandedId = expandedId === id ? null : id;
 	}
+
+	async function cleanupOldLogs() {
+		if (!confirm('Delete all log entries older than 7 days?')) return;
+		cleaning = true;
+		try {
+			const res = await api.del<{ deleted: number }>('/api/logs');
+			alert(`Deleted ${res.deleted} log entries.`);
+			currentPage = 1;
+			await load();
+		} catch (err: any) {
+			error = err.message;
+		}
+		cleaning = false;
+	}
 </script>
 
 <div class="container mx-auto p-6">
@@ -81,6 +96,9 @@
 			<option value="scheduler">scheduler</option>
 		</select>
 		<button class="btn btn-sm btn-outline" onclick={load}>Refresh</button>
+		<button class="btn btn-sm btn-error btn-outline" disabled={cleaning} onclick={cleanupOldLogs}>
+			{cleaning ? 'Cleaning...' : 'Clean up (>7 days)'}
+		</button>
 	</div>
 
 	{#if loading}

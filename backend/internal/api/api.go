@@ -82,6 +82,7 @@ func (s *Server) Router() http.Handler {
 		})
 
 		r.Get("/logs", s.listLogs)
+		r.Delete("/logs", s.cleanupLogs)
 		r.Get("/status", s.status)
 	})
 
@@ -457,6 +458,17 @@ func (s *Server) listLogs(w http.ResponseWriter, r *http.Request) {
 		"page":    page,
 		"limit":   limit,
 	})
+}
+
+func (s *Server) cleanupLogs(w http.ResponseWriter, r *http.Request) {
+	cutoff := time.Now().Unix() - 7*24*60*60
+	deleted, err := s.db.LogDeleteBefore(cutoff)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "db error")
+		return
+	}
+	s.log.UserAction("logs_cleanup", map[string]any{"deleted": deleted})
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted})
 }
 
 // --- status ---
