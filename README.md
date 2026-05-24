@@ -8,16 +8,17 @@ Microsoft 365 Developer Subscriptions require demonstrable active usage of the M
 
 ## Architecture
 
-- **Backend:** Go binary (chi router, SQLite via modernc.org/sqlite, robfig/cron)
+- **Backend:** Go 1.25 single binary (chi router, SQLite via modernc.org/sqlite)
 - **Frontend:** SvelteKit 2 + Svelte 5, Tailwind CSS v4 + DaisyUI v5, TypeScript (static SPA embedded in binary)
 - **Auth:** Client Credentials OAuth2 flow (no browser redirect required)
 - **Storage:** SQLite at `~/.m365keepalive/data.db`
+- **Scheduler:** One worker per enabled app task; each worker runs on that app's interval, inside configured working days/hours
 
 ## Prerequisites
 
-- Go 1.23+
+- Go 1.25+
 - Node.js + pnpm
-- An Azure AD app registration with:
+- A Microsoft Entra ID / Azure AD app registration with:
   - Client Credentials grant enabled
   - Application permissions granted and admin-consented (see [Supported Endpoints](#supported-graph-api-endpoints))
 
@@ -46,10 +47,18 @@ By default, the app only listens on `127.0.0.1:18080`. Use `--listen 0.0.0.0:180
 ## First-Run Setup
 
 1. Set a local password to protect the web UI
-2. Add an Azure AD app registration (tenant ID, client ID, client secret, your user UPN/object ID)
+2. Add one or more Azure AD app registrations (tenant ID, client ID, client secret, target user UPN/object ID)
 3. Click **Test** to verify the credentials connect to Graph API
-4. Go to **Tasks**, pick an API endpoint and a cron expression, and save
-5. Tasks run automatically on schedule; use **Run Now** for immediate execution
+4. Go to **Config** and choose the Graph APIs, working weekdays/hours, and per-app interval in seconds
+5. Go to **Tasks** and create one task for each app you want to keep active
+6. Enabled tasks run automatically. On each interval tick, the scheduler picks one selected API that the app token is actually allowed to call.
+
+Defaults:
+
+- Selected APIs: all catalog entries
+- Working time: Monday through Friday, 09:00-22:00 local server time
+- App interval: 180 seconds
+- Minimum app interval: 3 seconds
 
 ## Supported Graph API Endpoints
 
@@ -77,6 +86,18 @@ By default, the app only listens on `127.0.0.1:18080`. Use `--listen 0.0.0.0:180
 >
 > OneNote Graph APIs are not included because Microsoft no longer supports app-only tokens for those APIs as of March 31, 2025. This tool uses Client Credentials app-only auth.
 
+## Scheduling Model
+
+Tasks are app-oriented. Each OAuth app can have at most one task, and each enabled task owns a background worker. The worker:
+
+1. Waits for the app's `interval_seconds`
+2. Skips execution if the current local time is outside the configured working weekdays/hours
+3. Filters the global selected API list against the app token's application permissions
+4. Randomly chooses one runnable API
+5. Adds 1-5 seconds of jitter and runs the Graph call
+
+If no selected API is permitted by the token, the scheduler logs an error and waits for the next interval. Manual task execution is still available through the HTTP API, but it currently runs the first catalog entry (`user_get`) rather than a random configured API.
+
 ## Project Structure
 
 ```
@@ -91,7 +112,7 @@ m365dev-keepalive-ng/
 │       ├── graph/      # Graph API client, task catalog, and complex task runners
 │       ├── logger/     # Structured JSON logger
 │       ├── oauth/      # Client Credentials token fetcher
-│       └── scheduler/  # Cron job manager (robfig/cron)
+│       └── scheduler/  # App task worker manager
 ├── frontend/
 │   ├── src/
 │   │   ├── lib/        # API client, types, shared components
@@ -107,27 +128,36 @@ m365dev-keepalive-ng/
 
 ## API Reference
 
-All endpoints are under `/api`. Protected endpoints require a valid session cookie.
+All endpoints are under `/api`. Non-auth endpoints require a valid session cookie.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | GET | `/api/auth/status` | No | Setup and login status |
 | POST | `/api/auth/setup` | No | First-run password setup |
 | POST | `/api/auth/login` | No | Login |
-| POST | `/api/auth/logout` | Yes | Logout |
+| POST | `/api/auth/logout` | No | Logout current session cookie, if present |
+| POST | `/api/auth/change-password` | No | Change local password with current password and clear sessions |
 | GET | `/api/oauth-apps` | Yes | List app registrations |
 | POST | `/api/oauth-apps` | Yes | Add app registration |
 | DELETE | `/api/oauth-apps/:id` | Yes | Remove app registration |
 | POST | `/api/oauth-apps/:id/test` | Yes | Test credentials |
 | GET | `/api/graph/catalog` | Yes | List available API tasks |
+| GET | `/api/config` | Yes | Get selected APIs, working time, and app intervals |
+| PUT | `/api/config` | Yes | Update selected APIs, working time, and app intervals |
 | GET | `/api/tasks` | Yes | List tasks |
-| POST | `/api/tasks` | Yes | Create task |
-| PUT | `/api/tasks/:id` | Yes | Update task (cron, enabled) |
+| POST | `/api/tasks` | Yes | Create an app task (`app_id`) |
+| PUT | `/api/tasks/:id` | Yes | Update task enabled state |
 | DELETE | `/api/tasks/:id` | Yes | Delete task |
-| POST | `/api/tasks/:id/run` | Yes | Run task immediately |
-| GET | `/api/logs` | Yes | Activity logs (paginated) |
-| GET | `/api/status` | Yes | Scheduler next-run times |
+| POST | `/api/tasks/:id/run` | Yes | Run task immediately with `user_get` |
+| GET | `/api/logs` | Yes | Activity logs, filterable by `event_type`, `level`, and `app_id` |
+| DELETE | `/api/logs` | Yes | Delete log entries older than 7 days |
+| GET | `/api/stats` | Yes | Failed API call count |
+| GET | `/api/status` | Yes | Currently running scheduler task IDs |
 
 ## Logging
 
-All Graph API calls and user actions are logged as JSON rows in the `activity_logs` SQLite table and to stdout. The Logs page in the UI shows them with filtering by event type (`api_call`, `user_action`, `scheduler`).
+All Graph API calls and user actions are logged as JSON rows in the `activity_logs` SQLite table and to stdout. The Logs page in the UI shows them with filtering by event type, log level, and app. Normal event types include `api_call`, `user_action`, and `scheduler`; startup and scheduler failures are logged as error events.
+
+## Database Compatibility
+
+The schema is created inline at startup. This version expects app intervals on `oauth_apps` and no legacy `api_key` or `cron_expr` columns on `tasks`. If an older database has an incompatible schema, startup fails with an error asking you to delete or recreate the database.
