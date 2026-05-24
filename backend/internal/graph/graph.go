@@ -79,48 +79,78 @@ func (c *Client) RunTask(task *db.Task) error {
 
 	token, err := c.ts.TokenSource(task.AppID)
 	if err != nil {
-		c.log.APICall(task.ID, task.APIKey, fullURL, 0, err.Error(), time.Since(time.Now()))
+		c.log.APICall(logger.APICallInfo{
+			TaskID:     task.ID,
+			AppID:      task.AppID,
+			AppName:    app.Name,
+			APIKey:     task.APIKey,
+			URL:        fullURL,
+			StatusCode: 0,
+			RequestID:  "",
+			Error:      err.Error(),
+			Elapsed:    0,
+		})
 		return fmt.Errorf("get token: %w", err)
 	}
 
 	start := time.Now()
-	statusCode, respSnippet, callErr := doGet(fullURL, token)
+	result := doGet(fullURL, token)
 	elapsed := time.Since(start)
 
 	errMsg := ""
-	if callErr != nil {
-		errMsg = callErr.Error()
+	if result.Err != nil {
+		errMsg = result.Err.Error()
 	}
-	c.log.APICall(task.ID, task.APIKey, fullURL, statusCode, errMsg, elapsed)
+	c.log.APICall(logger.APICallInfo{
+		TaskID:     task.ID,
+		AppID:      task.AppID,
+		AppName:    app.Name,
+		APIKey:     task.APIKey,
+		URL:        fullURL,
+		StatusCode: result.StatusCode,
+		RequestID:  result.RequestID,
+		Error:      errMsg,
+		Elapsed:    elapsed,
+	})
 
-	if callErr != nil {
-		return callErr
-	}
-	_ = respSnippet
-	return nil
+	return result.Err
 }
 
-func doGet(fullURL, token string) (int, string, error) {
+// apiResult holds the outcome of a Graph API call.
+type apiResult struct {
+	StatusCode int
+	Snippet    string
+	RequestID  string
+	Err        error
+}
+
+func doGet(fullURL, token string) apiResult {
 	req, err := http.NewRequest(http.MethodGet, fullURL, nil)
 	if err != nil {
-		return 0, "", err
+		return apiResult{Err: err}
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return 0, "", fmt.Errorf("http request: %w", err)
+		return apiResult{Err: fmt.Errorf("http request: %w", err)}
 	}
 	defer resp.Body.Close()
 
+	requestID := resp.Header.Get("request-id")
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	snippet := strings.TrimSpace(string(body))
 
 	if resp.StatusCode >= 400 {
-		return resp.StatusCode, snippet, fmt.Errorf("graph %d: %s", resp.StatusCode, snippet)
+		return apiResult{
+			StatusCode: resp.StatusCode,
+			Snippet:    snippet,
+			RequestID:  requestID,
+			Err:        fmt.Errorf("graph %d: %s", resp.StatusCode, snippet),
+		}
 	}
-	return resp.StatusCode, snippet, nil
+	return apiResult{StatusCode: resp.StatusCode, Snippet: snippet, RequestID: requestID}
 }
 
 // RunTaskByID loads the task from DB and executes it.

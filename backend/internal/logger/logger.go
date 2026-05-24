@@ -9,6 +9,19 @@ import (
 	"m365dev-keepalive-ng/internal/db"
 )
 
+// APICallInfo holds all fields for a Graph API call log entry.
+type APICallInfo struct {
+	TaskID     string
+	AppID      string
+	AppName    string
+	APIKey     string
+	URL        string
+	StatusCode int
+	RequestID  string
+	Error      string
+	Elapsed    time.Duration
+}
+
 // Logger writes structured JSON logs to stdout and the activity_logs table.
 type Logger struct {
 	db  *db.DB
@@ -43,18 +56,21 @@ func (l *Logger) UserAction(action string, details map[string]any) {
 }
 
 // APICall logs a Graph API call result.
-func (l *Logger) APICall(taskID, apiKey, url string, statusCode int, errMsg string, elapsed time.Duration) {
+func (l *Logger) APICall(info APICallInfo) {
 	level := "info"
-	if errMsg != "" {
+	if info.Error != "" {
 		level = "error"
 	}
 	l.write(level, "api_call", map[string]any{
-		"task_id":     taskID,
-		"api_key":     apiKey,
-		"url":         url,
-		"status_code": statusCode,
-		"error":       errMsg,
-		"elapsed_ms":  elapsed.Milliseconds(),
+		"task_id":     info.TaskID,
+		"app_id":      info.AppID,
+		"app_name":    info.AppName,
+		"api_key":     info.APIKey,
+		"url":         info.URL,
+		"status_code": info.StatusCode,
+		"request_id":  info.RequestID,
+		"error":       info.Error,
+		"elapsed_ms":  info.Elapsed.Milliseconds(),
 	})
 }
 
