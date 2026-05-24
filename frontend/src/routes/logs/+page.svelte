@@ -11,6 +11,7 @@
 	let filterType = $state('');
 	let loading = $state(true);
 	let error = $state('');
+	let expandedId = $state<number | null>(null);
 
 	let totalPages = $derived(Math.ceil(total / PAGE_SIZE) || 1);
 
@@ -48,12 +49,24 @@
 		load();
 	}
 
+	function parsePayload(payload: string): Record<string, any> {
+		try {
+			return JSON.parse(payload);
+		} catch {
+			return {};
+		}
+	}
+
 	function formatPayload(payload: string): string {
 		try {
-			return JSON.stringify(JSON.parse(payload), null, 0);
+			return JSON.stringify(JSON.parse(payload), null, 2);
 		} catch {
 			return payload;
 		}
+	}
+
+	function toggleExpand(id: number) {
+		expandedId = expandedId === id ? null : id;
 	}
 </script>
 
@@ -80,10 +93,17 @@
 		<div class="overflow-x-auto">
 			<table class="table table-xs table-zebra">
 				<thead>
-					<tr><th>Time</th><th>Level</th><th>Type</th><th>Payload</th></tr>
+					<tr>
+						<th>Time</th>
+						<th>Level</th>
+						<th>Type</th>
+						<th>Summary</th>
+						<th></th>
+					</tr>
 				</thead>
 				<tbody>
 					{#each entries as e}
+						{@const p = parsePayload(e.payload)}
 						<tr>
 							<td class="text-xs whitespace-nowrap">{new Date(e.ts * 1000).toLocaleString()}</td>
 							<td>
@@ -92,10 +112,54 @@
 								</span>
 							</td>
 							<td><span class="badge badge-ghost badge-sm">{e.event_type}</span></td>
-							<td class="font-mono text-xs max-w-xs truncate" title={formatPayload(e.payload)}>
-								{formatPayload(e.payload)}
+							<td class="text-xs">
+								{#if e.event_type === 'api_call'}
+									<span class="font-medium">{p.app_name || p.app_id || '-'}</span>
+									<span class="mx-1 opacity-50">/</span>
+									<span>{p.api_key || '-'}</span>
+									<span class="mx-1 opacity-50">/</span>
+									<span class="badge badge-xs {p.status_code >= 400 ? 'badge-error' : p.status_code > 0 ? 'badge-success' : 'badge-warning'}">
+										{p.status_code || 'N/A'}
+									</span>
+									{#if p.elapsed_ms != null}
+										<span class="ml-1 opacity-60">{p.elapsed_ms}ms</span>
+									{/if}
+								{:else if e.event_type === 'user_action'}
+									<span class="font-medium">{p.action || '-'}</span>
+								{:else if e.event_type === 'scheduler'}
+									<span class="font-medium">{p.event || '-'}</span>
+								{:else}
+									<span class="font-mono truncate max-w-xs inline-block">{p.message || JSON.stringify(p).slice(0, 80)}</span>
+								{/if}
+							</td>
+							<td>
+								<button class="btn btn-xs btn-ghost" onclick={() => toggleExpand(e.id)}>
+									{expandedId === e.id ? 'Hide' : 'Detail'}
+								</button>
 							</td>
 						</tr>
+						{#if expandedId === e.id}
+							<tr>
+								<td colspan="5" class="bg-base-200 p-3">
+									{#if e.event_type === 'api_call'}
+										<div class="grid grid-cols-2 md:grid-cols-3 gap-2 text-xs mb-2">
+											<div><span class="opacity-60">App:</span> {p.app_name || '-'} <span class="opacity-40">({p.app_id || '-'})</span></div>
+											<div><span class="opacity-60">Task ID:</span> {p.task_id || '-'}</div>
+											<div><span class="opacity-60">API Key:</span> {p.api_key || '-'}</div>
+											<div><span class="opacity-60">Status:</span> {p.status_code || 'N/A'}</div>
+											<div><span class="opacity-60">Elapsed:</span> {p.elapsed_ms != null ? `${p.elapsed_ms}ms` : '-'}</div>
+											<div><span class="opacity-60">Request ID:</span> <span class="font-mono">{p.request_id || '-'}</span></div>
+											<div class="col-span-2 md:col-span-3"><span class="opacity-60">URL:</span> <span class="font-mono break-all">{p.url || '-'}</span></div>
+											{#if p.error}
+												<div class="col-span-2 md:col-span-3 text-error"><span class="opacity-60">Error:</span> {p.error}</div>
+											{/if}
+										</div>
+									{:else}
+										<pre class="text-xs font-mono whitespace-pre-wrap break-all">{formatPayload(e.payload)}</pre>
+									{/if}
+								</td>
+							</tr>
+						{/if}
 					{/each}
 				</tbody>
 			</table>
