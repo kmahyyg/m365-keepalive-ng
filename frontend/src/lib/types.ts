@@ -43,6 +43,10 @@ export interface StatusResponse {
 	next_runs: Record<string, number>;
 }
 
+export interface StatsResponse {
+	failed_api_calls: number;
+}
+
 export interface AuthStatus {
 	setup_done: boolean;
 	logged_in: boolean;

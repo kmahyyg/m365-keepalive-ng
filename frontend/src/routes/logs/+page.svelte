@@ -9,6 +9,7 @@
 	let total = $state(0);
 	let currentPage = $state(1);
 	let filterType = $state('');
+	let filterLevel = $state('');
 	let loading = $state(true);
 	let error = $state('');
 	let expandedId = $state<number | null>(null);
@@ -25,7 +26,7 @@
 		error = '';
 		try {
 			const data = await api.get<LogsResponse>(
-				`/api/logs?page=${currentPage}&limit=${PAGE_SIZE}&event_type=${encodeURIComponent(filterType)}`
+				`/api/logs?page=${currentPage}&limit=${PAGE_SIZE}&event_type=${encodeURIComponent(filterType)}&level=${encodeURIComponent(filterLevel)}`
 			);
 			entries = data.entries ?? [];
 			total = data.total;
@@ -94,6 +95,11 @@
 			<option value="user_action">user_action</option>
 			<option value="auth">auth</option>
 			<option value="scheduler">scheduler</option>
+		</select>
+		<select class="select select-sm" bind:value={filterLevel} onchange={onFilterChange}>
+			<option value="">All levels</option>
+			<option value="info">info</option>
+			<option value="error">error</option>
 		</select>
 		<button class="btn btn-sm btn-outline" onclick={load}>Refresh</button>
 		<button class="btn btn-sm btn-error btn-outline" disabled={cleaning} onclick={cleanupOldLogs}>

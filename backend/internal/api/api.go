@@ -83,6 +83,7 @@ func (s *Server) Router() http.Handler {
 
 		r.Get("/logs", s.listLogs)
 		r.Delete("/logs", s.cleanupLogs)
+		r.Get("/stats", s.stats)
 		r.Get("/status", s.status)
 	})
 
@@ -434,6 +435,7 @@ func (s *Server) listLogs(w http.ResponseWriter, r *http.Request) {
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	eventType := r.URL.Query().Get("event_type")
+	level := r.URL.Query().Get("level")
 
 	if page < 1 {
 		page = 1
@@ -442,12 +444,12 @@ func (s *Server) listLogs(w http.ResponseWriter, r *http.Request) {
 		limit = 50
 	}
 
-	entries, err := s.db.LogList(page, limit, eventType)
+	entries, err := s.db.LogList(page, limit, eventType, level)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "db error")
 		return
 	}
-	total, err := s.db.LogCount(eventType)
+	total, err := s.db.LogCount(eventType, level)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "db error")
 		return
@@ -472,6 +474,17 @@ func (s *Server) cleanupLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 // --- status ---
+
+func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
+	failedAPICalls, err := s.db.LogCount("api_call", "error")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "db error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"failed_api_calls": failedAPICalls,
+	})
+}
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	nextRuns := s.scheduler.NextRuns()

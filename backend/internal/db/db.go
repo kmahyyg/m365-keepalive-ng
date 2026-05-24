@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -271,7 +272,7 @@ func (d *DB) LogInsert(e *LogEntry) error {
 	return err
 }
 
-func (d *DB) LogList(page, limit int, eventType string) ([]*LogEntry, error) {
+func (d *DB) LogList(page, limit int, eventType, level string) ([]*LogEntry, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -280,21 +281,24 @@ func (d *DB) LogList(page, limit int, eventType string) ([]*LogEntry, error) {
 	}
 	offset := (page - 1) * limit
 
-	var (
-		rows *sql.Rows
-		err  error
-	)
+	query := `SELECT id,ts,level,event_type,payload FROM activity_logs`
+	var conditions []string
+	var args []any
 	if eventType != "" {
-		rows, err = d.Query(
-			`SELECT id,ts,level,event_type,payload FROM activity_logs WHERE event_type=? ORDER BY id DESC LIMIT ? OFFSET ?`,
-			eventType, limit, offset,
-		)
-	} else {
-		rows, err = d.Query(
-			`SELECT id,ts,level,event_type,payload FROM activity_logs ORDER BY id DESC LIMIT ? OFFSET ?`,
-			limit, offset,
-		)
+		conditions = append(conditions, "event_type=?")
+		args = append(args, eventType)
 	}
+	if level != "" {
+		conditions = append(conditions, "level=?")
+		args = append(args, level)
+	}
+	if len(conditions) > 0 {
+		query += " WHERE " + strings.Join(conditions, " AND ")
+	}
+	query += " ORDER BY id DESC LIMIT ? OFFSET ?"
+	args = append(args, limit, offset)
+
+	rows, err := d.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -310,14 +314,23 @@ func (d *DB) LogList(page, limit int, eventType string) ([]*LogEntry, error) {
 	return entries, rows.Err()
 }
 
-func (d *DB) LogCount(eventType string) (int, error) {
-	var count int
-	var err error
+func (d *DB) LogCount(eventType, level string) (int, error) {
+	query := `SELECT COUNT(*) FROM activity_logs`
+	var conditions []string
+	var args []any
 	if eventType != "" {
-		err = d.QueryRow(`SELECT COUNT(*) FROM activity_logs WHERE event_type=?`, eventType).Scan(&count)
-	} else {
-		err = d.QueryRow(`SELECT COUNT(*) FROM activity_logs`).Scan(&count)
+		conditions = append(conditions, "event_type=?")
+		args = append(args, eventType)
 	}
+	if level != "" {
+		conditions = append(conditions, "level=?")
+		args = append(args, level)
+	}
+	if len(conditions) > 0 {
+		query += " WHERE " + strings.Join(conditions, " AND ")
+	}
+	var count int
+	err := d.QueryRow(query, args...).Scan(&count)
 	return count, err
 }
 
