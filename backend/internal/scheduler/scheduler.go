@@ -13,21 +13,21 @@ import (
 
 // Scheduler manages cron jobs for Graph API tasks.
 type Scheduler struct {
-	c      *cron.Cron
-	client *graph.Client
-	db     *db.DB
-	log    *logger.Logger
-	mu     sync.Mutex
-	jobs   map[string]cron.EntryID // taskID -> cron entry ID
+	c          *cron.Cron
+	client     *graph.Client
+	db         *db.DB
+	schedLogger *logger.Logger
+	mu         sync.Mutex
+	jobs       map[string]cron.EntryID // taskID -> cron entry ID
 }
 
-func New(client *graph.Client, database *db.DB, log *logger.Logger) *Scheduler {
+func New(client *graph.Client, database *db.DB, schedLogger *logger.Logger) *Scheduler {
 	return &Scheduler{
-		c:      cron.New(),
-		client: client,
-		db:     database,
-		log:    log,
-		jobs:   make(map[string]cron.EntryID),
+		c:           cron.New(),
+		client:      client,
+		db:          database,
+		schedLogger: schedLogger,
+		jobs:        make(map[string]cron.EntryID),
 	}
 }
 
@@ -40,12 +40,12 @@ func (s *Scheduler) Start() error {
 	for _, t := range tasks {
 		if t.Enabled {
 			if err := s.addJob(t); err != nil {
-				s.log.Error("scheduler", "failed to register task", map[string]any{"task_id": t.ID, "error": err.Error()})
+				s.schedLogger.Error("scheduler", "failed to register task", map[string]any{"task_id": t.ID, "error": err.Error()})
 			}
 		}
 	}
 	s.c.Start()
-	s.log.Scheduler("started", map[string]any{"task_count": len(s.jobs)})
+	s.schedLogger.Scheduler("started", map[string]any{"task_count": len(s.jobs)})
 	return nil
 }
 
@@ -100,9 +100,9 @@ func (s *Scheduler) NextRuns() map[string]int64 {
 func (s *Scheduler) addJob(t *db.Task) error {
 	taskID := t.ID
 	entryID, err := s.c.AddFunc(t.CronExpr, func() {
-		s.log.Scheduler("job_start", map[string]any{"task_id": taskID})
+		s.schedLogger.Scheduler("job_start", map[string]any{"task_id": taskID})
 		if err := s.client.RunTaskByID(taskID); err != nil {
-			s.log.Error("scheduler", "task failed", map[string]any{"task_id": taskID, "error": err.Error()})
+			s.schedLogger.Error("scheduler", "task failed", map[string]any{"task_id": taskID, "error": err.Error()})
 		}
 	})
 	if err != nil {

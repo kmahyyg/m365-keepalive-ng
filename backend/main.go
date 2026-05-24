@@ -43,17 +43,17 @@ func main() {
 		log.Fatalf("clear stale sessions: %v", err)
 	}
 
-	log := logger.New(database)
+	appLogger := logger.New(database)
 	oauthSvc := oauth.New(database)
-	graphClient := graph.New(oauthSvc, database, log)
-	sched := scheduler.New(graphClient, database, log)
+	graphClient := graph.New(oauthSvc, database, appLogger)
+	sched := scheduler.New(graphClient, database, appLogger)
 
 	if err := sched.Start(); err != nil {
-		log.Error("startup", "scheduler start failed", map[string]any{"error": err.Error()})
+		appLogger.Error("startup", "scheduler start failed", map[string]any{"error": err.Error()})
 	}
 	defer sched.Stop()
 
-	srv := api.NewServer(database, authSvc, oauthSvc, graphClient, sched, log)
+	srv := api.NewServer(database, authSvc, oauthSvc, graphClient, sched, appLogger)
 
 	r := chi.NewRouter()
 	r.Mount("/api", srv.Router())
@@ -61,7 +61,7 @@ func main() {
 	// Serve embedded frontend for all non-API routes
 	staticFS, err := fs.Sub(staticFiles, "static")
 	if err != nil {
-		log.Error("startup", "embed static files", map[string]any{"error": err.Error()})
+		appLogger.Error("startup", "embed static files", map[string]any{"error": err.Error()})
 		os.Exit(1)
 	}
 	fileServer := http.FileServer(http.FS(staticFS))
@@ -86,7 +86,7 @@ func main() {
 	}()
 
 	if err := http.ListenAndServe(addr, r); err != nil {
-		log.Error("startup", "server error", map[string]any{"error": err.Error()})
+		appLogger.Error("startup", "server error", map[string]any{"error": err.Error()})
 		os.Exit(1)
 	}
 }

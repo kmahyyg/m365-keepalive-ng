@@ -53,13 +53,13 @@ type TokenSourcer interface {
 
 // Client executes Graph API tasks.
 type Client struct {
-	ts  TokenSourcer
-	db  *db.DB
-	log *logger.Logger
+	ts            TokenSourcer
+	db            *db.DB
+	apiCallLogger *logger.Logger
 }
 
-func New(ts TokenSourcer, database *db.DB, log *logger.Logger) *Client {
-	return &Client{ts: ts, db: database, log: log}
+func New(ts TokenSourcer, database *db.DB, apiCallLogger *logger.Logger) *Client {
+	return &Client{ts: ts, db: database, apiCallLogger: apiCallLogger}
 }
 
 // RunTask executes a single task and logs the result.
@@ -79,7 +79,7 @@ func (c *Client) RunTask(task *db.Task) error {
 
 	token, err := c.ts.TokenSource(task.AppID)
 	if err != nil {
-		c.log.APICall(logger.APICallInfo{
+		c.apiCallLogger.APICall(logger.APICallInfo{
 			TaskID:     task.ID,
 			AppID:      task.AppID,
 			AppName:    app.Name,
@@ -101,7 +101,7 @@ func (c *Client) RunTask(task *db.Task) error {
 	if result.Err != nil {
 		errMsg = result.Err.Error()
 	}
-	c.log.APICall(logger.APICallInfo{
+	c.apiCallLogger.APICall(logger.APICallInfo{
 		TaskID:     task.ID,
 		AppID:      task.AppID,
 		AppName:    app.Name,

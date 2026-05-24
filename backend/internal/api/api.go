@@ -34,7 +34,7 @@ func NewServer(
 	oauthSvc *oauth.Service,
 	graphClient *graph.Client,
 	sched *scheduler.Scheduler,
-	log *logger.Logger,
+	auditLogger *logger.Logger,
 ) *Server {
 	return &Server{
 		db:        database,
@@ -42,7 +42,7 @@ func NewServer(
 		oauth:     oauthSvc,
 		graph:     graphClient,
 		scheduler: sched,
-		log:       log,
+		log:       auditLogger,
 	}
 }
 

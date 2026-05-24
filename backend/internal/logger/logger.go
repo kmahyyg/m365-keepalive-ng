@@ -24,14 +24,14 @@ type APICallInfo struct {
 
 // Logger writes structured JSON logs to stdout and the activity_logs table.
 type Logger struct {
-	db  *db.DB
-	log *slog.Logger
+	db      *db.DB
+	slogger *slog.Logger
 }
 
 func New(database *db.DB) *Logger {
 	return &Logger{
-		db:  database,
-		log: slog.New(slog.NewTextHandler(os.Stdout, nil)),
+		db:      database,
+		slogger: slog.New(slog.NewTextHandler(os.Stdout, nil)),
 	}
 }
 
@@ -43,7 +43,7 @@ func (l *Logger) write(level, eventType string, payload map[string]any) {
 		EventType: eventType,
 		Payload:   string(data),
 	})
-	l.log.Info(eventType, "level", level, "payload", string(data))
+	l.slogger.Info(eventType, "level", level, "payload", string(data))
 }
 
 // UserAction logs a user-initiated action (login, logout, app add/delete, etc.).
