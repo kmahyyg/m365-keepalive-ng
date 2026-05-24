@@ -74,33 +74,21 @@ func Open(dbPath string) (*DB, error) {
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
 	database := &DB{sqlDB}
-	if err := database.migrateSchema(); err != nil {
+	if err := database.validateSchema(); err != nil {
 		_ = sqlDB.Close()
-		return nil, fmt.Errorf("migrate schema: %w", err)
+		return nil, err
 	}
 	return database, nil
 }
 
-func (d *DB) migrateSchema() error {
-	if err := d.ensureOAuthAppIntervalColumn(); err != nil {
-		return err
-	}
-	return d.ensureAppTargetedTasks()
-}
-
-func (d *DB) ensureOAuthAppIntervalColumn() error {
-	hasColumn, err := d.tableHasColumn("oauth_apps", "interval_seconds")
+func (d *DB) validateSchema() error {
+	hasInterval, err := d.tableHasColumn("oauth_apps", "interval_seconds")
 	if err != nil {
 		return err
 	}
-	if hasColumn {
-		return nil
+	if !hasInterval {
+		return fmt.Errorf("database schema is incompatible with this version; delete or recreate the database")
 	}
-	_, err = d.Exec(`ALTER TABLE oauth_apps ADD COLUMN interval_seconds INTEGER NOT NULL DEFAULT 180`)
-	return err
-}
-
-func (d *DB) ensureAppTargetedTasks() error {
 	hasAPIKey, err := d.tableHasColumn("tasks", "api_key")
 	if err != nil {
 		return err
@@ -109,20 +97,10 @@ func (d *DB) ensureAppTargetedTasks() error {
 	if err != nil {
 		return err
 	}
-	if !hasAPIKey && !hasCronExpr {
-		return nil
+	if hasAPIKey || hasCronExpr {
+		return fmt.Errorf("database schema is incompatible with this version; delete or recreate the database")
 	}
-	_, err = d.Exec(`
-DROP TABLE IF EXISTS tasks;
-CREATE TABLE tasks (
-    id          TEXT PRIMARY KEY,
-    app_id      TEXT NOT NULL REFERENCES oauth_apps(id) ON DELETE CASCADE,
-    enabled     INTEGER NOT NULL DEFAULT 1,
-    last_run_at INTEGER,
-    created_at  INTEGER NOT NULL
-);
-`)
-	return err
+	return nil
 }
 
 func (d *DB) tableHasColumn(table, column string) (bool, error) {
