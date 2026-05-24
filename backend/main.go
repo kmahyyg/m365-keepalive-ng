@@ -24,7 +24,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-//go:embed static
+//go:embed all:static
 var staticFiles embed.FS
 
 func main() {
