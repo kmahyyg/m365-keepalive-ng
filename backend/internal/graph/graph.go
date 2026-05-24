@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"m365dev-keepalive-ng/internal/db"
+	"m365dev-keepalive-ng/internal/httpclient"
 	"m365dev-keepalive-ng/internal/logger"
 )
 
@@ -161,7 +162,7 @@ type apiResult struct {
 }
 
 func doRequest(method, fullURL, token string, body io.Reader, contentType string) apiResult {
-	req, err := http.NewRequest(method, fullURL, body)
+	req, err := httpclient.NewRequest(method, fullURL, body)
 	if err != nil {
 		return apiResult{URL: fullURL, Err: err}
 	}
@@ -173,7 +174,7 @@ func doRequest(method, fullURL, token string, body io.Reader, contentType string
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := httpclient.Do(req)
 	if err != nil {
 		return apiResult{URL: fullURL, Err: fmt.Errorf("http request: %w", err)}
 	}
@@ -201,7 +202,7 @@ func doGet(fullURL, token string) apiResult {
 
 // doRequestFull is like doRequest but returns the full response body for parsing.
 func doRequestFull(method, fullURL, token string, body io.Reader, contentType string) (apiResult, []byte) {
-	req, err := http.NewRequest(method, fullURL, body)
+	req, err := httpclient.NewRequest(method, fullURL, body)
 	if err != nil {
 		return apiResult{URL: fullURL, Err: err}, nil
 	}
@@ -213,7 +214,7 @@ func doRequestFull(method, fullURL, token string, body io.Reader, contentType st
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := httpclient.Do(req)
 	if err != nil {
 		return apiResult{URL: fullURL, Err: fmt.Errorf("http request: %w", err)}, nil
 	}

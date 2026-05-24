@@ -11,14 +11,15 @@ import (
 	"time"
 
 	"m365dev-keepalive-ng/internal/db"
+	"m365dev-keepalive-ng/internal/httpclient"
 )
 
 const graphScope = "https://graph.microsoft.com/.default"
 
 // Service fetches and caches Client Credentials access tokens.
 type Service struct {
-	db  *db.DB
-	mu  sync.Mutex
+	db *db.DB
+	mu sync.Mutex
 }
 
 func New(database *db.DB) *Service {
@@ -80,7 +81,13 @@ func fetchToken(tenantID, clientID, clientSecret string) (string, int64, error) 
 	form.Set("client_secret", clientSecret)
 	form.Set("scope", graphScope)
 
-	resp, err := http.PostForm(tokenURL, form)
+	req, err := httpclient.NewRequest(http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", 0, fmt.Errorf("build token request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := httpclient.Do(req)
 	if err != nil {
 		return "", 0, fmt.Errorf("token request: %w", err)
 	}
@@ -120,14 +127,14 @@ func (s *Service) TestConnectivity(appID string) error {
 	}
 
 	endpoint := fmt.Sprintf("https://graph.microsoft.com/v1.0/users/%s", url.PathEscape(app.UserID))
-	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	req, err := httpclient.NewRequest(http.MethodGet, endpoint, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := httpclient.Do(req)
 	if err != nil {
 		return fmt.Errorf("graph request failed: %w", err)
 	}
