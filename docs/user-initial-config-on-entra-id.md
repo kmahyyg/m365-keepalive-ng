@@ -46,7 +46,7 @@ This application uses **Application permissions** (not Delegated), since it runs
 | `Calendars.Read` | `calendar_events` |
 | `Contacts.Read` | `contacts_list` |
 | `Directory.Read.All` | `directory_roles` |
-| `Files.Read.All` | `onedrive_root`, `onedrive_recent` |
+| `Files.Read.All` | `onedrive_root` |
 | `Files.ReadWrite.All` | `file_upload_delete` |
 | `MailboxSettings.Read` | `mailbox_settings` |
 | `Notes.Read.All` | `onenote_notebooks` |

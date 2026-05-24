@@ -171,7 +171,16 @@ func (s *Scheduler) runWorker(ctx context.Context, taskID string) {
 			s.schedLogger.Error("scheduler", "no selected APIs", map[string]any{"task_id": taskID, "app_id": app.ID})
 			continue
 		}
-		apiKey := cfg.SelectedAPIKeys[rand.IntN(len(cfg.SelectedAPIKeys))]
+		runnableAPIKeys, err := s.client.RunnableAPIKeys(app.ID, cfg.SelectedAPIKeys)
+		if err != nil {
+			s.schedLogger.Error("scheduler", "load runnable APIs failed", map[string]any{"task_id": taskID, "app_id": app.ID, "error": err.Error()})
+			continue
+		}
+		if len(runnableAPIKeys) == 0 {
+			s.schedLogger.Error("scheduler", "no runnable APIs", map[string]any{"task_id": taskID, "app_id": app.ID, "selected_api_keys": cfg.SelectedAPIKeys})
+			continue
+		}
+		apiKey := runnableAPIKeys[rand.IntN(len(runnableAPIKeys))]
 		jitterSeconds := randomScheduledTaskJitterSeconds()
 		s.schedLogger.Scheduler("job_start", map[string]any{"task_id": taskID, "app_id": app.ID, "api_key": apiKey, "jitter_seconds": jitterSeconds})
 		jitter := time.NewTimer(time.Duration(jitterSeconds) * time.Second)
@@ -226,16 +235,13 @@ func (s *Scheduler) loadGlobalConfig() (globalConfig, error) {
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
 		return cfg, err
 	}
+	cfg.SelectedAPIKeys = graph.FilterValidAPIKeys(cfg.SelectedAPIKeys)
 	return cfg, nil
 }
 
 func defaultGlobalConfig() globalConfig {
-	keys := make([]string, 0, len(graph.Catalog))
-	for _, entry := range graph.Catalog {
-		keys = append(keys, entry.Key)
-	}
 	return globalConfig{
-		SelectedAPIKeys: keys,
+		SelectedAPIKeys: graph.DefaultScheduledAPIKeys(),
 		WorkingWeekdays: []int{1, 2, 3, 4, 5},
 		StartHour:       9,
 		EndHour:         22,

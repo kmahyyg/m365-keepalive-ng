@@ -1,6 +1,8 @@
 package graph
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -39,7 +41,6 @@ var Catalog = []CatalogEntry{
 	{Key: "calendar_events", Description: "List calendar events", EndpointTemplate: "/users/{userId}/events?$top=10", Permission: "Calendars.Read", Method: "GET"},
 	// Read-only: Files.Read.All
 	{Key: "onedrive_root", Description: "List OneDrive root", EndpointTemplate: "/users/{userId}/drive/root/children", Permission: "Files.Read.All", Method: "GET"},
-	{Key: "onedrive_recent", Description: "List recent files", EndpointTemplate: "/users/{userId}/drive/recent", Permission: "Files.Read.All", Method: "GET"},
 	// Read-only: Team.ReadBasic.All
 	{Key: "teams_list", Description: "List all teams", EndpointTemplate: "/teams?$top=10", Permission: "Team.ReadBasic.All", Method: "GET"},
 	// Read-only: Sites.Read.All
@@ -58,8 +59,8 @@ var Catalog = []CatalogEntry{
 	{Key: "presence_get", Description: "Get user presence", EndpointTemplate: "/users/{userId}/presence", Permission: "Presence.Read.All", Method: "GET"},
 	// Read-only: People.Read.All
 	{Key: "people_list", Description: "List relevant people", EndpointTemplate: "/users/{userId}/people?$top=10", Permission: "People.Read.All", Method: "GET"},
-	// Read-write: Tasks.ReadWrite
-	{Key: "todo_create_delete", Description: "Create and delete a To Do task", EndpointTemplate: "/users/{userId}/todo/lists", Permission: "Tasks.ReadWrite", Method: "MULTI", IsComplex: true, RunFunc: todoCreateDelete},
+	// Read-write: Tasks.ReadWrite.All
+	{Key: "todo_create_delete", Description: "Create and delete a To Do task", EndpointTemplate: "/users/{userId}/todo/lists", Permission: "Tasks.ReadWrite.All", Method: "MULTI", IsComplex: true, RunFunc: todoCreateDelete},
 	// Read-write: Files.ReadWrite.All
 	{Key: "file_upload_delete", Description: "Upload and delete a file on OneDrive", EndpointTemplate: "/users/{userId}/drive/root", Permission: "Files.ReadWrite.All", Method: "MULTI", IsComplex: true, RunFunc: fileUploadDelete},
 	// Read-write: Mail.Send
@@ -91,6 +92,49 @@ func New(ts TokenSourcer, database *db.DB, apiCallLogger *logger.Logger) *Client
 	return &Client{ts: ts, db: database, apiCallLogger: apiCallLogger}
 }
 
+// DefaultScheduledAPIKeys returns the API keys that are valid for the app-only scheduler.
+func DefaultScheduledAPIKeys() []string {
+	keys := make([]string, 0, len(Catalog))
+	for _, entry := range Catalog {
+		keys = append(keys, entry.Key)
+	}
+	return keys
+}
+
+// FilterValidAPIKeys drops stale keys that no longer exist in the catalog.
+func FilterValidAPIKeys(keys []string) []string {
+	filtered := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if ValidateAPIKey(key) {
+			filtered = append(filtered, key)
+		}
+	}
+	return filtered
+}
+
+// RunnableAPIKeys returns selected APIs whose required application permission is present in the token.
+func (c *Client) RunnableAPIKeys(appID string, selectedKeys []string) ([]string, error) {
+	token, err := c.ts.TokenSource(appID)
+	if err != nil {
+		return nil, fmt.Errorf("get token: %w", err)
+	}
+	roles, err := tokenApplicationRoles(token)
+	if err != nil {
+		return nil, err
+	}
+	runnable := make([]string, 0, len(selectedKeys))
+	for _, key := range selectedKeys {
+		entry, ok := catalogByKey[key]
+		if !ok {
+			continue
+		}
+		if roles[entry.Permission] {
+			runnable = append(runnable, key)
+		}
+	}
+	return runnable, nil
+}
+
 // RunTaskAPI executes one selected Graph API for an app-targeted task and logs the result.
 func (c *Client) RunTaskAPI(task *db.Task, apiKey string) error {
 	app, err := c.db.OAuthAppGet(task.AppID)
@@ -117,6 +161,20 @@ func (c *Client) RunTaskAPI(task *db.Task, apiKey string) error {
 			Elapsed:    0,
 		})
 		return fmt.Errorf("get token: %w", err)
+	}
+	if err := requireApplicationPermission(token, entry.Permission); err != nil {
+		c.apiCallLogger.APICall(logger.APICallInfo{
+			TaskID:     task.ID,
+			AppID:      task.AppID,
+			AppName:    app.Name,
+			APIKey:     apiKey,
+			URL:        "",
+			StatusCode: 0,
+			RequestID:  "",
+			Error:      err.Error(),
+			Elapsed:    0,
+		})
+		return err
 	}
 
 	start := time.Now()
@@ -198,6 +256,39 @@ func doRequest(method, fullURL, token string, body io.Reader, contentType string
 
 func doGet(fullURL, token string) apiResult {
 	return doRequest(http.MethodGet, fullURL, token, nil, "")
+}
+
+func requireApplicationPermission(token, permission string) error {
+	roles, err := tokenApplicationRoles(token)
+	if err != nil {
+		return err
+	}
+	if !roles[permission] {
+		return fmt.Errorf("missing application permission %s", permission)
+	}
+	return nil
+}
+
+func tokenApplicationRoles(token string) (map[string]bool, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) < 2 {
+		return nil, fmt.Errorf("invalid access token")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return nil, fmt.Errorf("decode token payload: %w", err)
+	}
+	var claims struct {
+		Roles []string `json:"roles"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return nil, fmt.Errorf("parse token claims: %w", err)
+	}
+	roles := make(map[string]bool, len(claims.Roles))
+	for _, role := range claims.Roles {
+		roles[role] = true
+	}
+	return roles, nil
 }
 
 // doRequestFull is like doRequest but returns the full response body for parsing.

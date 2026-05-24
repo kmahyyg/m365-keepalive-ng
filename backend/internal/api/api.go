@@ -555,12 +555,8 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 // --- config ---
 
 func defaultGlobalConfig() globalConfig {
-	keys := make([]string, 0, len(graph.Catalog))
-	for _, entry := range graph.Catalog {
-		keys = append(keys, entry.Key)
-	}
 	return globalConfig{
-		SelectedAPIKeys: keys,
+		SelectedAPIKeys: graph.DefaultScheduledAPIKeys(),
 		WorkingWeekdays: []int{1, 2, 3, 4, 5},
 		StartHour:       9,
 		EndHour:         22,
@@ -576,6 +572,7 @@ func (s *Server) loadGlobalConfig() (globalConfig, error) {
 	if !ok {
 		return cfg, nil
 	}
+	cfg.SelectedAPIKeys = graph.FilterValidAPIKeys(cfg.SelectedAPIKeys)
 	return cfg, nil
 }
 

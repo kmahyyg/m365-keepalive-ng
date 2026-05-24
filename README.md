@@ -61,13 +61,12 @@ The app opens your default browser at `http://localhost:18080` on startup.
 | `mailbox_settings` | Get mailbox settings | `MailboxSettings.Read` | Read |
 | `onenote_notebooks` | List OneNote notebooks | `Notes.Read.All` | Read |
 | `onedrive_root` | List OneDrive root | `Files.Read.All` | Read |
-| `onedrive_recent` | List recent files | `Files.Read.All` | Read |
 | `presence_get` | Get user presence | `Presence.Read.All` | Read |
 | `people_list` | List relevant people | `People.Read.All` | Read |
 | `teams_list` | List all teams | `Team.ReadBasic.All` | Read |
 | `sites_list` | List SharePoint sites | `Sites.Read.All` | Read |
 | `groups_list` | List groups | `Group.Read.All` | Read |
-| `todo_create_delete` | Create and delete a To Do task | `Tasks.ReadWrite` | Read-Write |
+| `todo_create_delete` | Create and delete a To Do task | `Tasks.ReadWrite.All` | Read-Write |
 | `file_upload_delete` | Upload and delete a file on OneDrive | `Files.ReadWrite.All` | Read-Write |
 | `mail_send_self` | Send an email to self | `Mail.Send` | Read-Write |
 
