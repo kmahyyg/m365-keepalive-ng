@@ -49,7 +49,6 @@ This application uses **Application permissions** (not Delegated), since it runs
 | `Files.Read.All` | `onedrive_root` |
 | `Files.ReadWrite.All` | `file_upload_delete` |
 | `MailboxSettings.Read` | `mailbox_settings` |
-| `Notes.Read.All` | `onenote_notebooks` |
 | `Sites.Read.All` | `sites_list` |
 | `Group.Read.All` | `groups_list` |
 | `People.Read.All` | `people_list` |
@@ -58,6 +57,8 @@ This application uses **Application permissions** (not Delegated), since it runs
 | `Team.ReadBasic.All` | `teams_list` |
 
 You do not need to add all of them. Only add permissions for the Graph API endpoints you plan to schedule. At minimum, add `User.Read.All` so the connectivity test works.
+
+Do not add `Notes.Read.All` for this tool. Microsoft no longer supports app-only tokens for OneNote Graph APIs as of March 31, 2025, and this tool uses the Client Credentials app-only flow.
 
 > **WARNING:** Some tasks perform write operations (marked as "complex" in the catalog):
 > - `mail_send_self` sends an email to the configured user's mailbox

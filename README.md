@@ -59,7 +59,6 @@ The app opens your default browser at `http://localhost:18080` on startup.
 | `contacts_list` | List user contacts | `Contacts.Read` | Read |
 | `directory_roles` | List directory roles | `Directory.Read.All` | Read |
 | `mailbox_settings` | Get mailbox settings | `MailboxSettings.Read` | Read |
-| `onenote_notebooks` | List OneNote notebooks | `Notes.Read.All` | Read |
 | `onedrive_root` | List OneDrive root | `Files.Read.All` | Read |
 | `presence_get` | Get user presence | `Presence.Read.All` | Read |
 | `people_list` | List relevant people | `People.Read.All` | Read |
@@ -71,6 +70,8 @@ The app opens your default browser at `http://localhost:18080` on startup.
 | `mail_send_self` | Send an email to self | `Mail.Send` | Read-Write |
 
 > **Note:** Read-Write tasks perform write operations (create then delete, or send mail). Use a dedicated Azure AD account to avoid data loss.
+>
+> OneNote Graph APIs are not included because Microsoft no longer supports app-only tokens for those APIs as of March 31, 2025. This tool uses Client Credentials app-only auth.
 
 ## Project Structure
 

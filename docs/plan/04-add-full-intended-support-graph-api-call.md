@@ -10,7 +10,6 @@ The m365dev-keepalive-ng application keeps Microsoft 365 Developer Subscriptions
 - Contacts.Read
 - Directory.Read.All
 - MailboxSettings.Read
-- Notes.Read.All
 - Presence.Read.All
 - People.Read.All
 
@@ -20,6 +19,8 @@ The m365dev-keepalive-ng application keeps Microsoft 365 Developer Subscriptions
 - Mail.Send (send email to self)
 
 **Already covered:** Calendars.Read, Files.Read.All, Mail.Read, Sites.Read.All, User.Read.All, Group.Read.All
+
+**Excluded:** Notes.Read.All / OneNote Graph APIs are not supported by this app-only tool. Microsoft no longer accepts app-only tokens for OneNote Graph APIs as of March 31, 2025; they require delegated app+user tokens.
 
 ## Implementation
 
@@ -59,7 +60,6 @@ Append to `Catalog` slice:
 | `contacts_list` | `/users/{userId}/contacts?$top=10` | `Contacts.Read` |
 | `directory_roles` | `/directoryRoles` | `Directory.Read.All` |
 | `mailbox_settings` | `/users/{userId}/mailboxSettings` | `MailboxSettings.Read` |
-| `onenote_notebooks` | `/users/{userId}/onenote/notebooks` | `Notes.Read.All` |
 | `presence_get` | `/users/{userId}/presence` | `Presence.Read.All` |
 | `people_list` | `/users/{userId}/people?$top=10` | `People.Read.All` |
 

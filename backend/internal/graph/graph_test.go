@@ -9,7 +9,7 @@ import (
 func TestFilterValidAPIKeysDropsRemovedCatalogEntries(t *testing.T) {
 	keys := FilterValidAPIKeys([]string{"user_get", "onedrive_recent", "onenote_notebooks", "mail_list"})
 
-	want := []string{"user_get", "onenote_notebooks", "mail_list"}
+	want := []string{"user_get", "mail_list"}
 	if len(keys) != len(want) {
 		t.Fatalf("got %v, want %v", keys, want)
 	}

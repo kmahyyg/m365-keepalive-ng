@@ -54,8 +54,6 @@ var Catalog = []CatalogEntry{
 	{Key: "directory_roles", Description: "List directory roles", EndpointTemplate: "/directoryRoles", Permission: "Directory.Read.All", Method: "GET"},
 	// Read-only: MailboxSettings.Read
 	{Key: "mailbox_settings", Description: "Get mailbox settings", EndpointTemplate: "/users/{userId}/mailboxSettings", Permission: "MailboxSettings.Read", Method: "GET"},
-	// Read-only: Notes.Read.All
-	{Key: "onenote_notebooks", Description: "List OneNote notebooks", EndpointTemplate: "/users/{userId}/onenote/notebooks", Permission: "Notes.Read.All", Method: "GET"},
 	// Read-only: Presence.Read.All
 	{Key: "presence_get", Description: "Get user presence", EndpointTemplate: "/users/{userId}/presence", Permission: "Presence.Read.All", Method: "GET"},
 	// Read-only: People.Read.All
@@ -65,7 +63,7 @@ var Catalog = []CatalogEntry{
 	// Read-write: Files.ReadWrite.All
 	{Key: "file_upload_delete", Description: "Upload and delete a file on OneDrive", EndpointTemplate: "/users/{userId}/drive/root", Permission: "Files.ReadWrite.All", Method: "MULTI", IsComplex: true, RunFunc: fileUploadDelete},
 	// Read-write: Mail.Send
-	{Key: "mail_send_self", Description: "Send an email to sehttp://localhost:18080/configlf", EndpointTemplate: "/users/{userId}/sendMail", Permission: "Mail.Send", Method: "MULTI", IsComplex: true, RunFunc: mailSendSelf},
+	{Key: "mail_send_self", Description: "Send an email to self", EndpointTemplate: "/users/{userId}/sendMail", Permission: "Mail.Send", Method: "MULTI", IsComplex: true, RunFunc: mailSendSelf},
 }
 
 // catalogByKey is a lookup map built at init time.
