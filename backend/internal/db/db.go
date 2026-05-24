@@ -337,8 +337,8 @@ func (d *DB) TaskCounters(taskID string, since int64) (TaskCounters, error) {
 	err := d.QueryRow(`
 SELECT
     COUNT(*),
-    SUM(CASE WHEN level = 'info' THEN 1 ELSE 0 END),
-    SUM(CASE WHEN level = 'error' THEN 1 ELSE 0 END)
+    COALESCE(SUM(CASE WHEN level = 'info' THEN 1 ELSE 0 END), 0),
+    COALESCE(SUM(CASE WHEN level = 'error' THEN 1 ELSE 0 END), 0)
 FROM activity_logs
 WHERE event_type = 'api_call'
   AND ts >= ?
