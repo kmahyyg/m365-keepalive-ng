@@ -100,7 +100,7 @@ CREATE TABLE activity_logs (
 - `log/slog` (stdlib) — structured JSON logging
 
 ### main.go responsibilities
-1. Parse flags: `--listen` (default `127.0.0.1:18080`), `--db` (default `~/.m365keepalive/data.db`), `--no-browser` (default false)
+1. Parse flags: `--listen` (default `127.0.0.1:18080`), `--db` (default `~/.m365keepalive/data.db`), `--no-browser` (default false), `--version`
 2. Initialize DB (run migrations inline via `db.Exec`)
 3. Start HTTP server
 4. Unless `--no-browser` is set, open default browser to the local listen URL using `os/exec` (`open` on macOS, `xdg-open` on Linux, `start` on Windows)

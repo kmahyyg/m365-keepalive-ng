@@ -20,6 +20,7 @@ cd frontend && pnpm dev
 Backend CLI flags (defaults shown):
 ```sh
 ./bin/m365keepalive --listen 127.0.0.1:18080 --db ~/.m365keepalive/data.db --no-browser=false
+./bin/m365keepalive --version
 ```
 
 Run the one existing backend test:

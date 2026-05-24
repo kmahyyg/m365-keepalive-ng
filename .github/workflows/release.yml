@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Build
+        run: make build
+
+      - name: Verify version
+        run: ./bin/m365keepalive --version
+
+      - name: Package binary
+        run: tar -czf m365keepalive-linux-amd64.tar.gz -C bin m365keepalive
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: m365keepalive-linux-amd64.tar.gz

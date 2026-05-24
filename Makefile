@@ -1,3 +1,6 @@
+VERSION ?= $(shell git describe --long --dirty --tags 2>/dev/null || echo dev)
+LDFLAGS := -X main.version=$(VERSION)
+
 .PHONY: build frontend backend clean dev-backend
 
 build: frontend backend
@@ -7,7 +10,7 @@ frontend:
 	rm -rf backend/static && cp -r frontend/dist backend/static
 
 backend:
-	cd backend && go build -o ../bin/m365keepalive .
+	cd backend && go build -ldflags "$(LDFLAGS)" -o ../bin/m365keepalive .
 
 clean:
 	rm -rf frontend/dist frontend/.svelte-kit backend/static bin/

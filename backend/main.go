@@ -28,11 +28,19 @@ import (
 //go:embed all:static
 var staticFiles embed.FS
 
+var version = "dev"
+
 func main() {
 	listen := flag.String("listen", "127.0.0.1:18080", "HTTP listen address, for example 127.0.0.1:18080 or 0.0.0.0:18080")
 	dbPath := flag.String("db", defaultDBPath(), "SQLite database path")
 	noBrowser := flag.Bool("no-browser", false, "Do not open the default browser on startup")
+	showVersion := flag.Bool("version", false, "Print version and exit")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
 
 	database, err := db.Open(*dbPath)
 	if err != nil {
@@ -78,6 +86,7 @@ func main() {
 
 	appURL := browserURL(*listen)
 
+	fmt.Printf("m365keepalive version %s\n", version)
 	fmt.Printf("m365keepalive listening on http://%s\n", *listen)
 	fmt.Printf("m365keepalive local URL: %s\n", appURL)
 
