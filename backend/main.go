@@ -38,8 +38,12 @@ func main() {
 	}
 	defer database.Close()
 
-	log := logger.New(database)
 	authSvc := auth.New(database)
+	if err := authSvc.ClearAllSessions(); err != nil {
+		log.Fatalf("clear stale sessions: %v", err)
+	}
+
+	log := logger.New(database)
 	oauthSvc := oauth.New(database)
 	graphClient := graph.New(oauthSvc, database, log)
 	sched := scheduler.New(graphClient, database, log)

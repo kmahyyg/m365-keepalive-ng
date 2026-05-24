@@ -96,6 +96,11 @@ func (d *DB) ConfigDelete(key string) error {
 	return err
 }
 
+func (d *DB) DeleteAllSessions() error {
+	_, err := d.Exec(`DELETE FROM app_config WHERE key LIKE 'session:%'`)
+	return err
+}
+
 // --- oauth_apps ---
 
 type OAuthApp struct {

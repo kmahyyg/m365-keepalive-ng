@@ -49,6 +49,11 @@ func (s *Service) Setup(password string) error {
 	return s.db.ConfigSet("setup_done", "1")
 }
 
+// ClearAllSessions deletes every active session from the database.
+func (s *Service) ClearAllSessions() error {
+	return s.db.DeleteAllSessions()
+}
+
 // Login verifies the password and returns a session token on success.
 func (s *Service) Login(password string) (string, error) {
 	hash, ok, err := s.db.ConfigGet("password_hash")
@@ -60,6 +65,10 @@ func (s *Service) Login(password string) (string, error) {
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)); err != nil {
 		return "", errors.New("invalid password")
+	}
+
+	if err := s.ClearAllSessions(); err != nil {
+		return "", fmt.Errorf("clear sessions: %w", err)
 	}
 
 	token, err := generateToken()
