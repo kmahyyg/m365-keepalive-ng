@@ -54,7 +54,7 @@ This application uses **Application permissions** (not Delegated), since it runs
 | `Group.Read.All` | `groups_list` |
 | `People.Read.All` | `people_list` |
 | `Presence.Read.All` | `presence_get` |
-| `Tasks.ReadWrite` | `todo_create_delete` |
+| `Tasks.ReadWrite.All` | `todo_create_delete` |
 | `Team.ReadBasic.All` | `teams_list` |
 
 You do not need to add all of them. Only add permissions for the Graph API endpoints you plan to schedule. At minimum, add `User.Read.All` so the connectivity test works.
