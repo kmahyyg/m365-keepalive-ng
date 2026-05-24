@@ -18,13 +18,39 @@ import (
 	"github.com/google/uuid"
 )
 
+const (
+	defaultIntervalSeconds = 180
+	minIntervalSeconds     = 3
+	globalConfigKey        = "global_config"
+)
+
+type globalConfig struct {
+	SelectedAPIKeys []string `json:"selected_api_keys"`
+	WorkingWeekdays []int    `json:"working_weekdays"`
+	StartHour       int      `json:"start_hour"`
+	EndHour         int      `json:"end_hour"`
+}
+
+type appIntervalConfig struct {
+	AppID           string `json:"app_id"`
+	IntervalSeconds int    `json:"interval_seconds"`
+}
+
+type configResponse struct {
+	SelectedAPIKeys []string            `json:"selected_api_keys"`
+	WorkingWeekdays []int               `json:"working_weekdays"`
+	StartHour       int                 `json:"start_hour"`
+	EndHour         int                 `json:"end_hour"`
+	AppIntervals    []appIntervalConfig `json:"app_intervals"`
+}
+
 // Server holds all dependencies for the HTTP API.
 type Server struct {
-	db        *db.DB
-	auth      *auth.Service
-	oauth     *oauth.Service
-	graph     *graph.Client
-	scheduler *scheduler.Scheduler
+	db          *db.DB
+	auth        *auth.Service
+	oauth       *oauth.Service
+	graph       *graph.Client
+	scheduler   *scheduler.Scheduler
 	auditLogger *logger.Logger
 }
 
@@ -58,6 +84,7 @@ func (s *Server) Router() http.Handler {
 		r.Post("/setup", s.authSetup)
 		r.Post("/login", s.authLogin)
 		r.Post("/logout", s.authLogout)
+		r.Post("/change-password", s.authChangePassword)
 	})
 
 	// Protected endpoints
@@ -72,6 +99,8 @@ func (s *Server) Router() http.Handler {
 		})
 
 		r.Get("/graph/catalog", s.graphCatalog)
+		r.Get("/config", s.getConfig)
+		r.Put("/config", s.updateConfig)
 
 		r.Route("/tasks", func(r chi.Router) {
 			r.Get("/", s.listTasks)
@@ -180,25 +209,45 @@ func (s *Server) authLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.auth.ChangePassword(body.CurrentPassword, body.NewPassword); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	http.SetCookie(w, auth.ClearCookie())
+	s.auditLogger.UserAction("password_changed", nil)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
 // --- oauth-apps handlers ---
 
 type oauthAppResponse struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	TenantID  string `json:"tenant_id"`
-	ClientID  string `json:"client_id"`
-	UserID    string `json:"user_id"`
-	CreatedAt uint64 `json:"created_at"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	TenantID        string `json:"tenant_id"`
+	ClientID        string `json:"client_id"`
+	UserID          string `json:"user_id"`
+	IntervalSeconds int    `json:"interval_seconds"`
+	CreatedAt       uint64 `json:"created_at"`
 }
 
 func appToResponse(a *db.OAuthApp) oauthAppResponse {
 	return oauthAppResponse{
-		ID:        a.ID,
-		Name:      a.Name,
-		TenantID:  a.TenantID,
-		ClientID:  a.ClientID,
-		UserID:    a.UserID,
-		CreatedAt: uint64(a.CreatedAt),
+		ID:              a.ID,
+		Name:            a.Name,
+		TenantID:        a.TenantID,
+		ClientID:        a.ClientID,
+		UserID:          a.UserID,
+		IntervalSeconds: a.IntervalSeconds,
+		CreatedAt:       uint64(a.CreatedAt),
 	}
 }
 
@@ -232,13 +281,14 @@ func (s *Server) createOAuthApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	app := &db.OAuthApp{
-		ID:           uuid.New().String(),
-		Name:         body.Name,
-		TenantID:     body.TenantID,
-		ClientID:     body.ClientID,
-		ClientSecret: body.ClientSecret,
-		UserID:       body.UserID,
-		CreatedAt:    time.Now().Unix(),
+		ID:              uuid.New().String(),
+		Name:            body.Name,
+		TenantID:        body.TenantID,
+		ClientID:        body.ClientID,
+		ClientSecret:    body.ClientSecret,
+		UserID:          body.UserID,
+		IntervalSeconds: defaultIntervalSeconds,
+		CreatedAt:       time.Now().Unix(),
 	}
 	if err := s.db.OAuthAppCreate(app); err != nil {
 		writeError(w, http.StatusInternalServerError, "db error")
@@ -282,29 +332,31 @@ func (s *Server) graphCatalog(w http.ResponseWriter, r *http.Request) {
 // --- task handlers ---
 
 type taskResponse struct {
-	ID        string  `json:"id"`
-	AppID     string  `json:"app_id"`
-	APIKey    string  `json:"api_key"`
-	CronExpr  string  `json:"cron_expr"`
-	Enabled   bool    `json:"enabled"`
-	LastRunAt *uint64 `json:"last_run_at"`
-	CreatedAt uint64  `json:"created_at"`
+	ID                string  `json:"id"`
+	AppID             string  `json:"app_id"`
+	Enabled           bool    `json:"enabled"`
+	LastRunAt         *uint64 `json:"last_run_at"`
+	CreatedAt         uint64  `json:"created_at"`
+	APICallsSent      int     `json:"api_calls_sent"`
+	APICallsSucceeded int     `json:"api_calls_succeeded"`
+	APICallsFailed    int     `json:"api_calls_failed"`
 }
 
-func taskToResponse(t *db.Task) taskResponse {
+func taskToResponse(t *db.Task, counters db.TaskCounters) taskResponse {
 	var lastRunAt *uint64
 	if t.LastRunAt != nil {
 		v := uint64(*t.LastRunAt)
 		lastRunAt = &v
 	}
 	return taskResponse{
-		ID:        t.ID,
-		AppID:     t.AppID,
-		APIKey:    t.APIKey,
-		CronExpr:  t.CronExpr,
-		Enabled:   t.Enabled,
-		LastRunAt: lastRunAt,
-		CreatedAt: uint64(t.CreatedAt),
+		ID:                t.ID,
+		AppID:             t.AppID,
+		Enabled:           t.Enabled,
+		LastRunAt:         lastRunAt,
+		CreatedAt:         uint64(t.CreatedAt),
+		APICallsSent:      counters.Sent,
+		APICallsSucceeded: counters.Succeeded,
+		APICallsFailed:    counters.Failed,
 	}
 }
 
@@ -316,33 +368,41 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := make([]taskResponse, 0, len(tasks))
 	for _, t := range tasks {
-		resp = append(resp, taskToResponse(t))
+		counters, err := s.db.TaskCounters(t.ID, t.CreatedAt)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "db error")
+			return
+		}
+		resp = append(resp, taskToResponse(t, counters))
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		AppID    string `json:"app_id"`
-		APIKey   string `json:"api_key"`
-		CronExpr string `json:"cron_expr"`
-		Enabled  *bool  `json:"enabled"`
+		AppID   string `json:"app_id"`
+		Enabled *bool  `json:"enabled"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if body.AppID == "" || body.APIKey == "" || body.CronExpr == "" {
-		writeError(w, http.StatusBadRequest, "app_id, api_key, cron_expr are required")
-		return
-	}
-	if !graph.ValidateAPIKey(body.APIKey) {
-		writeError(w, http.StatusBadRequest, "unknown api_key")
+	if body.AppID == "" {
+		writeError(w, http.StatusBadRequest, "app_id is required")
 		return
 	}
 	app, err := s.db.OAuthAppGet(body.AppID)
 	if err != nil || app == nil {
 		writeError(w, http.StatusBadRequest, "app not found")
+		return
+	}
+	existing, err := s.db.TaskByAppID(body.AppID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "db error")
+		return
+	}
+	if existing != nil {
+		writeError(w, http.StatusConflict, "task already exists for app")
 		return
 	}
 	enabled := true
@@ -352,8 +412,6 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	task := &db.Task{
 		ID:        uuid.New().String(),
 		AppID:     body.AppID,
-		APIKey:    body.APIKey,
-		CronExpr:  body.CronExpr,
 		Enabled:   enabled,
 		CreatedAt: time.Now().Unix(),
 	}
@@ -362,12 +420,12 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.scheduler.AddTask(task); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid cron expression: "+err.Error())
+		writeError(w, http.StatusBadRequest, err.Error())
 		_ = s.db.TaskDelete(task.ID)
 		return
 	}
-	s.auditLogger.UserAction("task_created", map[string]any{"task_id": task.ID, "api_key": task.APIKey})
-	writeJSON(w, http.StatusCreated, taskToResponse(task))
+	s.auditLogger.UserAction("task_created", map[string]any{"task_id": task.ID, "app_id": task.AppID})
+	writeJSON(w, http.StatusCreated, taskToResponse(task, db.TaskCounters{}))
 }
 
 func (s *Server) updateTask(w http.ResponseWriter, r *http.Request) {
@@ -378,29 +436,30 @@ func (s *Server) updateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		CronExpr string `json:"cron_expr"`
-		Enabled  *bool  `json:"enabled"`
+		Enabled *bool `json:"enabled"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if body.CronExpr != "" {
-		task.CronExpr = body.CronExpr
-	}
 	if body.Enabled != nil {
 		task.Enabled = *body.Enabled
 	}
-	if err := s.db.TaskUpdate(id, task.CronExpr, task.Enabled); err != nil {
+	if err := s.db.TaskUpdateEnabled(id, task.Enabled); err != nil {
 		writeError(w, http.StatusInternalServerError, "db error")
 		return
 	}
 	if err := s.scheduler.UpdateTask(task); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid cron expression: "+err.Error())
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	s.auditLogger.UserAction("task_updated", map[string]any{"task_id": id})
-	writeJSON(w, http.StatusOK, taskToResponse(task))
+	counters, err := s.db.TaskCounters(task.ID, task.CreatedAt)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "db error")
+		return
+	}
+	writeJSON(w, http.StatusOK, taskToResponse(task, counters))
 }
 
 func (s *Server) deleteTask(w http.ResponseWriter, r *http.Request) {
@@ -436,6 +495,7 @@ func (s *Server) listLogs(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	eventType := r.URL.Query().Get("event_type")
 	level := r.URL.Query().Get("level")
+	appID := r.URL.Query().Get("app_id")
 
 	if page < 1 {
 		page = 1
@@ -444,12 +504,12 @@ func (s *Server) listLogs(w http.ResponseWriter, r *http.Request) {
 		limit = 50
 	}
 
-	entries, err := s.db.LogList(page, limit, eventType, level)
+	entries, err := s.db.LogList(page, limit, eventType, level, appID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "db error")
 		return
 	}
-	total, err := s.db.LogCount(eventType, level)
+	total, err := s.db.LogCount(eventType, level, appID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "db error")
 		return
@@ -476,7 +536,7 @@ func (s *Server) cleanupLogs(w http.ResponseWriter, r *http.Request) {
 // --- status ---
 
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
-	failedAPICalls, err := s.db.LogCount("api_call", "error")
+	failedAPICalls, err := s.db.LogCount("api_call", "error", "")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "db error")
 		return
@@ -487,8 +547,143 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
-	nextRuns := s.scheduler.NextRuns()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"next_runs": nextRuns,
+		"running_tasks": s.scheduler.RunningTasks(),
 	})
+}
+
+// --- config ---
+
+func defaultGlobalConfig() globalConfig {
+	keys := make([]string, 0, len(graph.Catalog))
+	for _, entry := range graph.Catalog {
+		keys = append(keys, entry.Key)
+	}
+	return globalConfig{
+		SelectedAPIKeys: keys,
+		WorkingWeekdays: []int{1, 2, 3, 4, 5},
+		StartHour:       9,
+		EndHour:         22,
+	}
+}
+
+func (s *Server) loadGlobalConfig() (globalConfig, error) {
+	cfg := defaultGlobalConfig()
+	ok, err := s.db.ConfigJSONGet(globalConfigKey, &cfg)
+	if err != nil {
+		return cfg, err
+	}
+	if !ok {
+		return cfg, nil
+	}
+	return cfg, nil
+}
+
+func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.loadGlobalConfig()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "db error")
+		return
+	}
+	apps, err := s.db.OAuthAppList()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "db error")
+		return
+	}
+	resp := configResponse{
+		SelectedAPIKeys: cfg.SelectedAPIKeys,
+		WorkingWeekdays: cfg.WorkingWeekdays,
+		StartHour:       cfg.StartHour,
+		EndHour:         cfg.EndHour,
+		AppIntervals:    make([]appIntervalConfig, 0, len(apps)),
+	}
+	for _, app := range apps {
+		resp.AppIntervals = append(resp.AppIntervals, appIntervalConfig{AppID: app.ID, IntervalSeconds: app.IntervalSeconds})
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) updateConfig(w http.ResponseWriter, r *http.Request) {
+	var body configResponse
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	cfg := globalConfig{
+		SelectedAPIKeys: body.SelectedAPIKeys,
+		WorkingWeekdays: body.WorkingWeekdays,
+		StartHour:       body.StartHour,
+		EndHour:         body.EndHour,
+	}
+	if err := validateConfig(cfg); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	for _, interval := range body.AppIntervals {
+		if interval.IntervalSeconds < minIntervalSeconds {
+			writeError(w, http.StatusBadRequest, "interval_seconds must be at least 3")
+			return
+		}
+		app, err := s.db.OAuthAppGet(interval.AppID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "db error")
+			return
+		}
+		if app == nil {
+			writeError(w, http.StatusBadRequest, "app not found")
+			return
+		}
+	}
+	if err := s.db.ConfigJSONSet(globalConfigKey, cfg); err != nil {
+		writeError(w, http.StatusInternalServerError, "db error")
+		return
+	}
+	for _, interval := range body.AppIntervals {
+		if err := s.db.OAuthAppSetInterval(interval.AppID, interval.IntervalSeconds); err != nil {
+			writeError(w, http.StatusInternalServerError, "db error")
+			return
+		}
+	}
+	s.scheduler.Reload()
+	s.auditLogger.UserAction("config_updated", nil)
+	s.getConfig(w, r)
+}
+
+func validateConfig(cfg globalConfig) error {
+	if len(cfg.SelectedAPIKeys) == 0 {
+		return &validationError{"at least one API must be selected"}
+	}
+	for _, key := range cfg.SelectedAPIKeys {
+		if !graph.ValidateAPIKey(key) {
+			return &validationError{"unknown api key: " + key}
+		}
+	}
+	if len(cfg.WorkingWeekdays) == 0 {
+		return &validationError{"at least one weekday must be selected"}
+	}
+	seen := map[int]bool{}
+	for _, day := range cfg.WorkingWeekdays {
+		if day < 0 || day > 6 {
+			return &validationError{"weekday must be between 0 and 6"}
+		}
+		if seen[day] {
+			return &validationError{"duplicate weekday"}
+		}
+		seen[day] = true
+	}
+	if cfg.StartHour < 0 || cfg.StartHour > 23 || cfg.EndHour < 0 || cfg.EndHour > 24 {
+		return &validationError{"working hours out of range"}
+	}
+	if cfg.StartHour >= cfg.EndHour {
+		return &validationError{"start_hour must be before end_hour"}
+	}
+	return nil
+}
+
+type validationError struct {
+	msg string
+}
+
+func (e *validationError) Error() string {
+	return e.msg
 }

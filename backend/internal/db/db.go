@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,6 +29,7 @@ CREATE TABLE IF NOT EXISTS oauth_apps (
     client_id     TEXT NOT NULL,
     client_secret TEXT NOT NULL,
     user_id       TEXT NOT NULL,
+    interval_seconds INTEGER NOT NULL DEFAULT 180,
     created_at    INTEGER NOT NULL
 );
 
@@ -41,8 +43,6 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
 CREATE TABLE IF NOT EXISTS tasks (
     id          TEXT PRIMARY KEY,
     app_id      TEXT NOT NULL REFERENCES oauth_apps(id) ON DELETE CASCADE,
-    api_key     TEXT NOT NULL,
-    cron_expr   TEXT NOT NULL,
     enabled     INTEGER NOT NULL DEFAULT 1,
     last_run_at INTEGER,
     created_at  INTEGER NOT NULL
@@ -73,7 +73,78 @@ func Open(dbPath string) (*DB, error) {
 	if _, err := sqlDB.Exec(schema); err != nil {
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
-	return &DB{sqlDB}, nil
+	database := &DB{sqlDB}
+	if err := database.migrateSchema(); err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("migrate schema: %w", err)
+	}
+	return database, nil
+}
+
+func (d *DB) migrateSchema() error {
+	if err := d.ensureOAuthAppIntervalColumn(); err != nil {
+		return err
+	}
+	return d.ensureAppTargetedTasks()
+}
+
+func (d *DB) ensureOAuthAppIntervalColumn() error {
+	hasColumn, err := d.tableHasColumn("oauth_apps", "interval_seconds")
+	if err != nil {
+		return err
+	}
+	if hasColumn {
+		return nil
+	}
+	_, err = d.Exec(`ALTER TABLE oauth_apps ADD COLUMN interval_seconds INTEGER NOT NULL DEFAULT 180`)
+	return err
+}
+
+func (d *DB) ensureAppTargetedTasks() error {
+	hasAPIKey, err := d.tableHasColumn("tasks", "api_key")
+	if err != nil {
+		return err
+	}
+	hasCronExpr, err := d.tableHasColumn("tasks", "cron_expr")
+	if err != nil {
+		return err
+	}
+	if !hasAPIKey && !hasCronExpr {
+		return nil
+	}
+	_, err = d.Exec(`
+DROP TABLE IF EXISTS tasks;
+CREATE TABLE tasks (
+    id          TEXT PRIMARY KEY,
+    app_id      TEXT NOT NULL REFERENCES oauth_apps(id) ON DELETE CASCADE,
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    last_run_at INTEGER,
+    created_at  INTEGER NOT NULL
+);
+`)
+	return err
+}
+
+func (d *DB) tableHasColumn(table, column string) (bool, error) {
+	rows, err := d.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull int
+		var defaultValue any
+		var pk int
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &defaultValue, &pk); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 // --- app_config ---
@@ -105,25 +176,29 @@ func (d *DB) DeleteAllSessions() error {
 // --- oauth_apps ---
 
 type OAuthApp struct {
-	ID           string
-	Name         string
-	TenantID     string
-	ClientID     string
-	ClientSecret string
-	UserID       string
-	CreatedAt    int64 // unix epoch seconds
+	ID              string
+	Name            string
+	TenantID        string
+	ClientID        string
+	ClientSecret    string
+	UserID          string
+	IntervalSeconds int
+	CreatedAt       int64 // unix epoch seconds
 }
 
 func (d *DB) OAuthAppCreate(a *OAuthApp) error {
+	if a.IntervalSeconds <= 0 {
+		a.IntervalSeconds = 180
+	}
 	_, err := d.Exec(
-		`INSERT INTO oauth_apps(id,name,tenant_id,client_id,client_secret,user_id,created_at) VALUES(?,?,?,?,?,?,?)`,
-		a.ID, a.Name, a.TenantID, a.ClientID, a.ClientSecret, a.UserID, a.CreatedAt,
+		`INSERT INTO oauth_apps(id,name,tenant_id,client_id,client_secret,user_id,interval_seconds,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+		a.ID, a.Name, a.TenantID, a.ClientID, a.ClientSecret, a.UserID, a.IntervalSeconds, a.CreatedAt,
 	)
 	return err
 }
 
 func (d *DB) OAuthAppList() ([]*OAuthApp, error) {
-	rows, err := d.Query(`SELECT id,name,tenant_id,client_id,client_secret,user_id,created_at FROM oauth_apps ORDER BY created_at`)
+	rows, err := d.Query(`SELECT id,name,tenant_id,client_id,client_secret,user_id,interval_seconds,created_at FROM oauth_apps ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +206,7 @@ func (d *DB) OAuthAppList() ([]*OAuthApp, error) {
 	var apps []*OAuthApp
 	for rows.Next() {
 		a := &OAuthApp{}
-		if err := rows.Scan(&a.ID, &a.Name, &a.TenantID, &a.ClientID, &a.ClientSecret, &a.UserID, &a.CreatedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.TenantID, &a.ClientID, &a.ClientSecret, &a.UserID, &a.IntervalSeconds, &a.CreatedAt); err != nil {
 			return nil, err
 		}
 		apps = append(apps, a)
@@ -142,12 +217,17 @@ func (d *DB) OAuthAppList() ([]*OAuthApp, error) {
 func (d *DB) OAuthAppGet(id string) (*OAuthApp, error) {
 	a := &OAuthApp{}
 	err := d.QueryRow(
-		`SELECT id,name,tenant_id,client_id,client_secret,user_id,created_at FROM oauth_apps WHERE id=?`, id,
-	).Scan(&a.ID, &a.Name, &a.TenantID, &a.ClientID, &a.ClientSecret, &a.UserID, &a.CreatedAt)
+		`SELECT id,name,tenant_id,client_id,client_secret,user_id,interval_seconds,created_at FROM oauth_apps WHERE id=?`, id,
+	).Scan(&a.ID, &a.Name, &a.TenantID, &a.ClientID, &a.ClientSecret, &a.UserID, &a.IntervalSeconds, &a.CreatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	return a, err
+}
+
+func (d *DB) OAuthAppSetInterval(id string, intervalSeconds int) error {
+	_, err := d.Exec(`UPDATE oauth_apps SET interval_seconds=? WHERE id=?`, intervalSeconds, id)
+	return err
 }
 
 func (d *DB) OAuthAppDelete(id string) error {
@@ -189,23 +269,27 @@ func (d *DB) TokenGet(appID string) (*OAuthToken, error) {
 type Task struct {
 	ID        string
 	AppID     string
-	APIKey    string
-	CronExpr  string
 	Enabled   bool
 	LastRunAt *int64 // unix epoch seconds, nil if never run
 	CreatedAt int64  // unix epoch seconds
 }
 
+type TaskCounters struct {
+	Sent      int `json:"api_calls_sent"`
+	Succeeded int `json:"api_calls_succeeded"`
+	Failed    int `json:"api_calls_failed"`
+}
+
 func (d *DB) TaskCreate(t *Task) error {
 	_, err := d.Exec(
-		`INSERT INTO tasks(id,app_id,api_key,cron_expr,enabled,created_at) VALUES(?,?,?,?,?,?)`,
-		t.ID, t.AppID, t.APIKey, t.CronExpr, boolToInt(t.Enabled), t.CreatedAt,
+		`INSERT INTO tasks(id,app_id,enabled,created_at) VALUES(?,?,?,?)`,
+		t.ID, t.AppID, boolToInt(t.Enabled), t.CreatedAt,
 	)
 	return err
 }
 
 func (d *DB) TaskList() ([]*Task, error) {
-	rows, err := d.Query(`SELECT id,app_id,api_key,cron_expr,enabled,last_run_at,created_at FROM tasks ORDER BY created_at`)
+	rows, err := d.Query(`SELECT id,app_id,enabled,last_run_at,created_at FROM tasks ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +298,7 @@ func (d *DB) TaskList() ([]*Task, error) {
 	for rows.Next() {
 		t := &Task{}
 		var enabled int
-		if err := rows.Scan(&t.ID, &t.AppID, &t.APIKey, &t.CronExpr, &enabled, &t.LastRunAt, &t.CreatedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.AppID, &enabled, &t.LastRunAt, &t.CreatedAt); err != nil {
 			return nil, err
 		}
 		t.Enabled = enabled != 0
@@ -227,8 +311,8 @@ func (d *DB) TaskGet(id string) (*Task, error) {
 	t := &Task{}
 	var enabled int
 	err := d.QueryRow(
-		`SELECT id,app_id,api_key,cron_expr,enabled,last_run_at,created_at FROM tasks WHERE id=?`, id,
-	).Scan(&t.ID, &t.AppID, &t.APIKey, &t.CronExpr, &enabled, &t.LastRunAt, &t.CreatedAt)
+		`SELECT id,app_id,enabled,last_run_at,created_at FROM tasks WHERE id=?`, id,
+	).Scan(&t.ID, &t.AppID, &enabled, &t.LastRunAt, &t.CreatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -239,8 +323,24 @@ func (d *DB) TaskGet(id string) (*Task, error) {
 	return t, nil
 }
 
-func (d *DB) TaskUpdate(id, cronExpr string, enabled bool) error {
-	_, err := d.Exec(`UPDATE tasks SET cron_expr=?, enabled=? WHERE id=?`, cronExpr, boolToInt(enabled), id)
+func (d *DB) TaskByAppID(appID string) (*Task, error) {
+	t := &Task{}
+	var enabled int
+	err := d.QueryRow(
+		`SELECT id,app_id,enabled,last_run_at,created_at FROM tasks WHERE app_id=?`, appID,
+	).Scan(&t.ID, &t.AppID, &enabled, &t.LastRunAt, &t.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	t.Enabled = enabled != 0
+	return t, nil
+}
+
+func (d *DB) TaskUpdateEnabled(id string, enabled bool) error {
+	_, err := d.Exec(`UPDATE tasks SET enabled=? WHERE id=?`, boolToInt(enabled), id)
 	return err
 }
 
@@ -252,6 +352,21 @@ func (d *DB) TaskSetLastRun(id string, ts int64) error {
 func (d *DB) TaskDelete(id string) error {
 	_, err := d.Exec(`DELETE FROM tasks WHERE id=?`, id)
 	return err
+}
+
+func (d *DB) TaskCounters(taskID string, since int64) (TaskCounters, error) {
+	var counters TaskCounters
+	err := d.QueryRow(`
+SELECT
+    COUNT(*),
+    SUM(CASE WHEN level = 'info' THEN 1 ELSE 0 END),
+    SUM(CASE WHEN level = 'error' THEN 1 ELSE 0 END)
+FROM activity_logs
+WHERE event_type = 'api_call'
+  AND ts >= ?
+  AND json_extract(payload, '$.task_id') = ?
+`, since, taskID).Scan(&counters.Sent, &counters.Succeeded, &counters.Failed)
+	return counters, err
 }
 
 // --- activity_logs ---
@@ -272,7 +387,7 @@ func (d *DB) LogInsert(e *LogEntry) error {
 	return err
 }
 
-func (d *DB) LogList(page, limit int, eventType, level string) ([]*LogEntry, error) {
+func (d *DB) LogList(page, limit int, eventType, level, appID string) ([]*LogEntry, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -291,6 +406,10 @@ func (d *DB) LogList(page, limit int, eventType, level string) ([]*LogEntry, err
 	if level != "" {
 		conditions = append(conditions, "level=?")
 		args = append(args, level)
+	}
+	if appID != "" {
+		conditions = append(conditions, "json_extract(payload, '$.app_id')=?")
+		args = append(args, appID)
 	}
 	if len(conditions) > 0 {
 		query += " WHERE " + strings.Join(conditions, " AND ")
@@ -314,7 +433,7 @@ func (d *DB) LogList(page, limit int, eventType, level string) ([]*LogEntry, err
 	return entries, rows.Err()
 }
 
-func (d *DB) LogCount(eventType, level string) (int, error) {
+func (d *DB) LogCount(eventType, level, appID string) (int, error) {
 	query := `SELECT COUNT(*) FROM activity_logs`
 	var conditions []string
 	var args []any
@@ -326,12 +445,35 @@ func (d *DB) LogCount(eventType, level string) (int, error) {
 		conditions = append(conditions, "level=?")
 		args = append(args, level)
 	}
+	if appID != "" {
+		conditions = append(conditions, "json_extract(payload, '$.app_id')=?")
+		args = append(args, appID)
+	}
 	if len(conditions) > 0 {
 		query += " WHERE " + strings.Join(conditions, " AND ")
 	}
 	var count int
 	err := d.QueryRow(query, args...).Scan(&count)
 	return count, err
+}
+
+func (d *DB) ConfigJSONGet(key string, v any) (bool, error) {
+	raw, ok, err := d.ConfigGet(key)
+	if err != nil || !ok {
+		return ok, err
+	}
+	if err := json.Unmarshal([]byte(raw), v); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (d *DB) ConfigJSONSet(key string, v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return d.ConfigSet(key, string(raw))
 }
 
 // LogDeleteBefore deletes all log entries with ts < beforeUnix and returns the count deleted.

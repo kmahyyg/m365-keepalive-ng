@@ -91,16 +91,16 @@ func New(ts TokenSourcer, database *db.DB, apiCallLogger *logger.Logger) *Client
 	return &Client{ts: ts, db: database, apiCallLogger: apiCallLogger}
 }
 
-// RunTask executes a single task and logs the result.
-func (c *Client) RunTask(task *db.Task) error {
+// RunTaskAPI executes one selected Graph API for an app-targeted task and logs the result.
+func (c *Client) RunTaskAPI(task *db.Task, apiKey string) error {
 	app, err := c.db.OAuthAppGet(task.AppID)
 	if err != nil || app == nil {
 		return fmt.Errorf("app %s not found", task.AppID)
 	}
 
-	entry, ok := catalogByKey[task.APIKey]
+	entry, ok := catalogByKey[apiKey]
 	if !ok {
-		return fmt.Errorf("unknown api_key: %s", task.APIKey)
+		return fmt.Errorf("unknown api_key: %s", apiKey)
 	}
 
 	token, err := c.ts.TokenSource(task.AppID)
@@ -109,7 +109,7 @@ func (c *Client) RunTask(task *db.Task) error {
 			TaskID:     task.ID,
 			AppID:      task.AppID,
 			AppName:    app.Name,
-			APIKey:     task.APIKey,
+			APIKey:     apiKey,
 			URL:        "",
 			StatusCode: 0,
 			RequestID:  "",
@@ -141,7 +141,7 @@ func (c *Client) RunTask(task *db.Task) error {
 		TaskID:     task.ID,
 		AppID:      task.AppID,
 		AppName:    app.Name,
-		APIKey:     task.APIKey,
+		APIKey:     apiKey,
 		URL:        result.URL,
 		StatusCode: result.StatusCode,
 		RequestID:  result.RequestID,
@@ -240,7 +240,7 @@ func doRequestFull(method, fullURL, token string, body io.Reader, contentType st
 	return apiResult{StatusCode: resp.StatusCode, Snippet: snippet, RequestID: requestID, URL: fullURL}, respBody
 }
 
-// RunTaskByID loads the task from DB and executes it.
+// RunTaskByID loads the task from DB and executes the first catalog entry.
 func (c *Client) RunTaskByID(taskID string) error {
 	task, err := c.db.TaskGet(taskID)
 	if err != nil {
@@ -249,7 +249,10 @@ func (c *Client) RunTaskByID(taskID string) error {
 	if task == nil {
 		return fmt.Errorf("task %s not found", taskID)
 	}
-	if err := c.RunTask(task); err != nil {
+	if len(Catalog) == 0 {
+		return fmt.Errorf("graph catalog is empty")
+	}
+	if err := c.RunTaskAPI(task, Catalog[0].Key); err != nil {
 		return err
 	}
 	return c.db.TaskSetLastRun(taskID, time.Now().Unix())

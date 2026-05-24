@@ -1,11 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
-	import type { Task, OAuthApp, CatalogEntry } from '$lib/types';
+	import type { Task, OAuthApp } from '$lib/types';
 
 	let tasks = $state<Task[]>([]);
 	let apps = $state<OAuthApp[]>([]);
-	let catalog = $state<CatalogEntry[]>([]);
 	let loading = $state(true);
 	let error = $state('');
 	let alert = $state({ type: '' as 'success' | 'error' | '', message: '' });
@@ -13,27 +12,33 @@
 	let modal: HTMLDialogElement;
 
 	let appMap = $derived(Object.fromEntries(apps.map((a) => [a.id, a.name])));
+	let taskAppIDs = $derived(new Set(tasks.map((t) => t.app_id)));
+	let availableApps = $derived(apps.filter((a) => !taskAppIDs.has(a.id)));
 
 	onMount(async () => {
+		await loadAll();
+	});
+
+	async function loadAll() {
+		loading = true;
+		error = '';
 		try {
-			[apps, catalog] = await Promise.all([
+			[apps, tasks] = await Promise.all([
 				api.get<OAuthApp[]>('/api/oauth-apps'),
-				api.get<CatalogEntry[]>('/api/graph/catalog')
+				api.get<Task[]>('/api/tasks')
 			]);
 		} catch (err: any) {
 			error = err.message;
 		}
-		await loadTasks();
-	});
+		loading = false;
+	}
 
 	async function loadTasks() {
-		loading = true;
 		try {
 			tasks = await api.get<Task[]>('/api/tasks');
 		} catch (err: any) {
 			error = err.message;
 		}
-		loading = false;
 	}
 
 	async function handleAdd(e: Event) {
@@ -41,9 +46,9 @@
 		modalError = '';
 		const form = e.target as HTMLFormElement;
 		const fd = new FormData(form);
-		const body = Object.fromEntries(fd.entries());
+		const appID = String(fd.get('app_id') ?? '');
 		try {
-			await api.post('/api/tasks', body);
+			await api.post('/api/tasks', { app_id: appID });
 			modal.close();
 			form.reset();
 			await loadTasks();
@@ -52,18 +57,8 @@
 		}
 	}
 
-	async function runTask(id: string) {
-		alert = { type: '', message: '' };
-		try {
-			await api.post(`/api/tasks/${id}/run`);
-			alert = { type: 'success', message: 'Task executed successfully.' };
-			await loadTasks();
-		} catch (err: any) {
-			alert = { type: 'error', message: err.message };
-		}
-	}
-
 	async function toggleTask(id: string, enabled: boolean) {
+		alert = { type: '', message: '' };
 		try {
 			await api.put(`/api/tasks/${id}`, { enabled: !enabled });
 			await loadTasks();
@@ -74,6 +69,7 @@
 
 	async function deleteTask(id: string) {
 		if (!confirm('Delete this task?')) return;
+		alert = { type: '', message: '' };
 		try {
 			await api.del(`/api/tasks/${id}`);
 			await loadTasks();
@@ -86,7 +82,7 @@
 <div class="container mx-auto p-6">
 	<div class="flex justify-between items-center mb-6">
 		<h1 class="text-3xl font-bold">Tasks</h1>
-		<button class="btn btn-primary" onclick={() => modal.showModal()}>Add Task</button>
+		<button class="btn btn-primary" onclick={() => modal.showModal()} disabled={availableApps.length === 0}>Add Task</button>
 	</div>
 
 	{#if alert.message}
@@ -105,24 +101,32 @@
 		<div class="overflow-x-auto">
 			<table class="table table-zebra">
 				<thead>
-					<tr><th>App</th><th>API</th><th>Schedule</th><th>Status</th><th>Last Run</th><th>Actions</th></tr>
+					<tr>
+						<th>App</th>
+						<th>Status</th>
+						<th>Calls Sent</th>
+						<th>Succeeded</th>
+						<th>Failed</th>
+						<th>Last Run</th>
+						<th>Actions</th>
+					</tr>
 				</thead>
 				<tbody>
 					{#each tasks as task}
 						<tr>
 							<td class="text-sm">{appMap[task.app_id] ?? task.app_id}</td>
-							<td><span class="badge badge-ghost">{task.api_key}</span></td>
-							<td class="font-mono text-xs">{task.cron_expr}</td>
 							<td>
 								<span class="badge {task.enabled ? 'badge-success' : 'badge-neutral'}">
-									{task.enabled ? 'enabled' : 'disabled'}
+									{task.enabled ? 'running' : 'stopped'}
 								</span>
 							</td>
+							<td class="font-mono text-xs">{task.api_calls_sent}</td>
+							<td class="font-mono text-xs text-success">{task.api_calls_succeeded}</td>
+							<td class="font-mono text-xs text-error">{task.api_calls_failed}</td>
 							<td class="text-xs">{task.last_run_at ? new Date(task.last_run_at * 1000).toLocaleString() : 'never'}</td>
 							<td class="space-x-1">
-								<button class="btn btn-xs btn-outline" onclick={() => runTask(task.id)}>Run</button>
 								<button class="btn btn-xs btn-outline {task.enabled ? 'btn-warning' : 'btn-success'}" onclick={() => toggleTask(task.id, task.enabled)}>
-									{task.enabled ? 'Disable' : 'Enable'}
+									{task.enabled ? 'Stop' : 'Start'}
 								</button>
 								<button class="btn btn-xs btn-error btn-outline" onclick={() => deleteTask(task.id)}>Delete</button>
 							</td>
@@ -136,39 +140,26 @@
 
 <dialog bind:this={modal} class="modal">
 	<div class="modal-box w-11/12 max-w-lg">
-		<h3 class="font-bold text-lg mb-4">Add Task</h3>
+		<h3 class="font-bold text-lg mb-4">Add App Task</h3>
 		{#if modalError}
 			<div class="alert alert-error mb-3"><span>{modalError}</span></div>
 		{/if}
 		<form onsubmit={handleAdd} class="space-y-3">
 			<label class="label">
-				<span class="label-text">OAuth App</span>
+				<span class="label-text">Azure AD App</span>
 				<select name="app_id" class="select" required>
-					{#if apps.length === 0}
-						<option value="">No apps - add one first</option>
+					{#if availableApps.length === 0}
+						<option value="">No apps available</option>
 					{:else}
-						{#each apps as app}
+						{#each availableApps as app}
 							<option value={app.id}>{app.name}</option>
 						{/each}
 					{/if}
 				</select>
 			</label>
-			<label class="label">
-				<span class="label-text">API Endpoint</span>
-				<select name="api_key" class="select" required>
-					{#each catalog as c}
-						<option value={c.key}>{c.description} ({c.permission})</option>
-					{/each}
-				</select>
-			</label>
-			<label class="label">
-				<span class="label-text">Cron Expression</span>
-				<input name="cron_expr" type="text" class="input" placeholder="0 9 * * *" required />
-			</label>
-			<p class="text-xs text-base-content/60">Standard 5-field cron (e.g. "0 9 * * *" = daily at 9am)</p>
 			<div class="modal-action">
 				<button type="button" class="btn" onclick={() => modal.close()}>Cancel</button>
-				<button type="submit" class="btn btn-primary">Add</button>
+				<button type="submit" class="btn btn-primary" disabled={availableApps.length === 0}>Add</button>
 			</div>
 		</form>
 	</div>

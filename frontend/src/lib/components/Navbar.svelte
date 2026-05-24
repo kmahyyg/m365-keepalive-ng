@@ -7,6 +7,7 @@
 		{ href: '/', label: 'Dashboard' },
 		{ href: '/apps', label: 'OAuth Apps' },
 		{ href: '/tasks', label: 'Tasks' },
+		{ href: '/config', label: 'Config' },
 		{ href: '/logs', label: 'Logs' }
 	];
 

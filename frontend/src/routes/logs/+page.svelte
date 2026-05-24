@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
-	import type { LogsResponse, LogEntry } from '$lib/types';
+	import type { LogsResponse, LogEntry, OAuthApp } from '$lib/types';
 
 	const PAGE_SIZE = 50;
 
@@ -10,6 +10,8 @@
 	let currentPage = $state(1);
 	let filterType = $state('');
 	let filterLevel = $state('');
+	let filterAppID = $state('');
+	let apps = $state<OAuthApp[]>([]);
 	let loading = $state(true);
 	let error = $state('');
 	let expandedId = $state<number | null>(null);
@@ -17,8 +19,13 @@
 
 	let totalPages = $derived(Math.ceil(total / PAGE_SIZE) || 1);
 
-	onMount(() => {
-		load();
+	onMount(async () => {
+		try {
+			apps = await api.get<OAuthApp[]>('/api/oauth-apps');
+		} catch (err: any) {
+			error = err.message;
+		}
+		await load();
 	});
 
 	async function load() {
@@ -26,7 +33,7 @@
 		error = '';
 		try {
 			const data = await api.get<LogsResponse>(
-				`/api/logs?page=${currentPage}&limit=${PAGE_SIZE}&event_type=${encodeURIComponent(filterType)}&level=${encodeURIComponent(filterLevel)}`
+				`/api/logs?page=${currentPage}&limit=${PAGE_SIZE}&event_type=${encodeURIComponent(filterType)}&level=${encodeURIComponent(filterLevel)}&app_id=${encodeURIComponent(filterAppID)}`
 			);
 			entries = data.entries ?? [];
 			total = data.total;
@@ -100,6 +107,12 @@
 			<option value="">All levels</option>
 			<option value="info">info</option>
 			<option value="error">error</option>
+		</select>
+		<select class="select select-sm" bind:value={filterAppID} onchange={onFilterChange}>
+			<option value="">All apps</option>
+			{#each apps as app}
+				<option value={app.id}>{app.name}</option>
+			{/each}
 		</select>
 		<button class="btn btn-sm btn-outline" onclick={load}>Refresh</button>
 		<button class="btn btn-sm btn-error btn-outline" disabled={cleaning} onclick={cleanupOldLogs}>

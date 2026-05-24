@@ -82,6 +82,31 @@ func (s *Service) Login(password string) (string, error) {
 	return token, nil
 }
 
+// ChangePassword verifies the current password, stores the new password hash, and clears sessions.
+func (s *Service) ChangePassword(currentPassword, newPassword string) error {
+	hash, ok, err := s.db.ConfigGet("password_hash")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("app not set up")
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(currentPassword)); err != nil {
+		return errors.New("invalid current password")
+	}
+	if len(newPassword) < 8 {
+		return errors.New("password must be at least 8 characters")
+	}
+	newHash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("hash password: %w", err)
+	}
+	if err := s.db.ConfigSet("password_hash", string(newHash)); err != nil {
+		return err
+	}
+	return s.ClearAllSessions()
+}
+
 // Logout invalidates the session token.
 func (s *Service) Logout(token string) error {
 	return s.db.ConfigDelete(sessionKeyPrefix + token)

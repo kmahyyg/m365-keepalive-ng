@@ -4,17 +4,19 @@ export interface OAuthApp {
 	tenant_id: string;
 	client_id: string;
 	user_id: string;
+	interval_seconds: number;
 	created_at: number;
 }
 
 export interface Task {
 	id: string;
 	app_id: string;
-	api_key: string;
-	cron_expr: string;
 	enabled: boolean;
 	last_run_at: number | null;
 	created_at: number;
+	api_calls_sent: number;
+	api_calls_succeeded: number;
+	api_calls_failed: number;
 }
 
 export interface CatalogEntry {
@@ -42,7 +44,7 @@ export interface LogsResponse {
 }
 
 export interface StatusResponse {
-	next_runs: Record<string, number>;
+	running_tasks: string[];
 }
 
 export interface StatsResponse {
@@ -52,4 +54,17 @@ export interface StatsResponse {
 export interface AuthStatus {
 	setup_done: boolean;
 	logged_in: boolean;
+}
+
+export interface AppIntervalConfig {
+	app_id: string;
+	interval_seconds: number;
+}
+
+export interface GlobalConfig {
+	selected_api_keys: string[];
+	working_weekdays: number[];
+	start_hour: number;
+	end_hour: number;
+	app_intervals: AppIntervalConfig[];
 }

@@ -32,8 +32,8 @@
 	});
 
 	let entries = $derived(logs?.entries ?? []);
-	let nextRuns = $derived(Object.entries(status?.next_runs ?? {}));
-	let taskMap = $derived(Object.fromEntries(tasks.map((t) => [t.id, t])));
+	let runningTaskIDs = $derived(new Set(status?.running_tasks ?? []));
+	let appMap = $derived(Object.fromEntries(apps.map((a) => [a.id, a.name])));
 </script>
 
 <div class="container mx-auto p-6">
@@ -98,15 +98,17 @@
 
 			<div class="card bg-base-100 shadow">
 				<div class="card-body">
-					<h2 class="card-title">Next Scheduled Runs</h2>
-					{#if nextRuns.length === 0}
-						<p class="text-base-content/50">No scheduled tasks.</p>
+					<h2 class="card-title">App Task Runtime</h2>
+					{#if tasks.length === 0}
+						<p class="text-base-content/50">No app tasks.</p>
 					{:else}
 						<ul class="space-y-2">
-							{#each nextRuns as [id, ts]}
+							{#each tasks as task}
 								<li class="flex justify-between text-sm">
-									<span class="font-medium">{taskMap[id]?.api_key ?? id}</span>
-									<span class="text-base-content/60">{new Date(ts * 1000).toLocaleString()}</span>
+									<span class="font-medium">{appMap[task.app_id] ?? task.app_id}</span>
+									<span class="badge badge-sm {runningTaskIDs.has(task.id) ? 'badge-success' : 'badge-neutral'}">
+										{runningTaskIDs.has(task.id) ? 'running' : 'stopped'}
+									</span>
 								</li>
 							{/each}
 						</ul>
