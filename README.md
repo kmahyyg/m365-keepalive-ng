@@ -9,7 +9,7 @@ Microsoft 365 Developer Subscriptions require demonstrable active usage of the M
 ## Architecture
 
 - **Backend:** Go binary (chi router, SQLite via modernc.org/sqlite, robfig/cron)
-- **Frontend:** Tailwind CSS v3 + DaisyUI v4 + vanilla JS, served embedded in the binary
+- **Frontend:** SvelteKit 2 + Svelte 5, Tailwind CSS v4 + DaisyUI v5, TypeScript (static SPA embedded in binary)
 - **Auth:** Client Credentials OAuth2 flow (no browser redirect required)
 - **Storage:** SQLite at `~/.m365keepalive/data.db`
 
@@ -49,18 +49,29 @@ The app opens your default browser at `http://localhost:18080` on startup.
 
 ## Supported Graph API Endpoints
 
-| Key | Description | Required Permission |
-|-----|-------------|---------------------|
-| `user_get` | Get user profile | `User.Read.All` |
-| `users_list` | List all users | `User.Read.All` |
-| `mail_list` | List user messages | `Mail.Read` |
-| `mail_folders` | List mail folders | `Mail.Read` |
-| `calendar_events` | List calendar events | `Calendars.Read` |
-| `onedrive_root` | List OneDrive root | `Files.Read.All` |
-| `onedrive_recent` | List recent files | `Files.Read.All` |
-| `teams_list` | List all teams | `Team.ReadBasic.All` |
-| `sites_list` | List SharePoint sites | `Sites.Read.All` |
-| `groups_list` | List groups | `Group.Read.All` |
+| Key | Description | Required Permission | Type |
+|-----|-------------|---------------------|------|
+| `user_get` | Get user profile | `User.Read.All` | Read |
+| `users_list` | List all users | `User.Read.All` | Read |
+| `mail_list` | List user messages | `Mail.Read` | Read |
+| `mail_folders` | List mail folders | `Mail.Read` | Read |
+| `calendar_events` | List calendar events | `Calendars.Read` | Read |
+| `contacts_list` | List user contacts | `Contacts.Read` | Read |
+| `directory_roles` | List directory roles | `Directory.Read.All` | Read |
+| `mailbox_settings` | Get mailbox settings | `MailboxSettings.Read` | Read |
+| `onenote_notebooks` | List OneNote notebooks | `Notes.Read.All` | Read |
+| `onedrive_root` | List OneDrive root | `Files.Read.All` | Read |
+| `onedrive_recent` | List recent files | `Files.Read.All` | Read |
+| `presence_get` | Get user presence | `Presence.Read.All` | Read |
+| `people_list` | List relevant people | `People.Read.All` | Read |
+| `teams_list` | List all teams | `Team.ReadBasic.All` | Read |
+| `sites_list` | List SharePoint sites | `Sites.Read.All` | Read |
+| `groups_list` | List groups | `Group.Read.All` | Read |
+| `todo_create_delete` | Create and delete a To Do task | `Tasks.ReadWrite` | Read-Write |
+| `file_upload_delete` | Upload and delete a file on OneDrive | `Files.ReadWrite.All` | Read-Write |
+| `mail_send_self` | Send an email to self | `Mail.Send` | Read-Write |
+
+> **Note:** Read-Write tasks perform write operations (create then delete, or send mail). Use a dedicated Azure AD account to avoid data loss.
 
 ## Project Structure
 
@@ -73,18 +84,19 @@ m365dev-keepalive-ng/
 │       ├── api/        # HTTP handlers (chi)
 │       ├── auth/       # Local password + session management
 │       ├── db/         # SQLite schema and CRUD
-│       ├── graph/      # Graph API client and task catalog
+│       ├── graph/      # Graph API client, task catalog, and complex task runners
 │       ├── logger/     # Structured JSON logger
 │       ├── oauth/      # Client Credentials token fetcher
 │       └── scheduler/  # Cron job manager (robfig/cron)
 ├── frontend/
 │   ├── src/
-│   │   ├── index.html
-│   │   ├── css/main.css
-│   │   └── js/         # main.js, api.js, pages/
+│   │   ├── lib/        # API client, types, shared components
+│   │   └── routes/     # SvelteKit pages (dashboard, apps, tasks, logs)
 │   ├── package.json
-│   └── tailwind.config.js
-├── docs/plan/          # Implementation plan
+│   └── svelte.config.js
+├── docs/
+│   ├── plan/           # Implementation plans
+│   └── user-initial-config-on-entra-id.md
 ├── Makefile
 └── README.md
 ```

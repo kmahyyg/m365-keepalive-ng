@@ -42,13 +42,29 @@ This application uses **Application permissions** (not Delegated), since it runs
 |---|---|
 | `User.Read.All` | `user_get`, `users_list` |
 | `Mail.Read` | `mail_list`, `mail_folders` |
+| `Mail.Send` | `mail_send_self` |
 | `Calendars.Read` | `calendar_events` |
+| `Contacts.Read` | `contacts_list` |
+| `Directory.Read.All` | `directory_roles` |
 | `Files.Read.All` | `onedrive_root`, `onedrive_recent` |
-| `Team.ReadBasic.All` | `teams_list` |
+| `Files.ReadWrite.All` | `file_upload_delete` |
+| `MailboxSettings.Read` | `mailbox_settings` |
+| `Notes.Read.All` | `onenote_notebooks` |
 | `Sites.Read.All` | `sites_list` |
 | `Group.Read.All` | `groups_list` |
+| `People.Read.All` | `people_list` |
+| `Presence.Read.All` | `presence_get` |
+| `Tasks.ReadWrite` | `todo_create_delete` |
+| `Team.ReadBasic.All` | `teams_list` |
 
 You do not need to add all of them. Only add permissions for the Graph API endpoints you plan to schedule. At minimum, add `User.Read.All` so the connectivity test works.
+
+> **WARNING:** Some tasks perform write operations (marked as "complex" in the catalog):
+> - `mail_send_self` sends an email to the configured user's mailbox
+> - `file_upload_delete` uploads a temporary file to OneDrive then deletes it
+> - `todo_create_delete` creates a To Do list and task then deletes both
+>
+> **Use a separate, dedicated Azure AD account** for this application to avoid any risk of data loss or interference with production mailboxes and files.
 
 3. After adding permissions, click **Grant admin consent for [your tenant]**
 4. Confirm the prompt. All permissions should show a green checkmark under "Status"

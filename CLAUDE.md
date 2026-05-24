@@ -33,5 +33,5 @@ Single-binary Go server with an embedded SvelteKit SPA. The frontend is built as
 - All timestamps are stored as integer unix epoch seconds (not RFC3339 strings)
 - SQLite is configured with `MaxOpenConns(1)` and WAL mode
 - OAuth uses Client Credentials flow (no user-interactive auth)
-- The graph task catalog is a hardcoded slice in `graph/graph.go` — adding a new endpoint means adding to `Catalog`
+- The graph task catalog is a hardcoded slice in `graph/graph.go` — adding a new GET endpoint means adding to `Catalog`; complex multi-step tasks (write operations) use a `RunFunc` callback pattern defined in `graph/complex_tasks.go`
 - Session tokens are stored in `app_config` table, not a separate sessions table
