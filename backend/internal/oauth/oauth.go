@@ -37,15 +37,26 @@ type tokenResponse struct {
 // TokenSource returns a valid access token for the given app, fetching a new
 // one if the cached token is missing or expires within 60 seconds.
 func (s *Service) TokenSource(appID string) (string, error) {
+	return s.tokenSource(appID, false)
+}
+
+// TokenSourceFresh fetches a new access token and updates the cache.
+func (s *Service) TokenSourceFresh(appID string) (string, error) {
+	return s.tokenSource(appID, true)
+}
+
+func (s *Service) tokenSource(appID string, forceRefresh bool) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	cached, err := s.db.TokenGet(appID)
-	if err != nil {
-		return "", fmt.Errorf("read cached token: %w", err)
-	}
-	if cached != nil && time.Now().Unix()+60 < cached.Expiry {
-		return cached.AccessToken, nil
+	if !forceRefresh {
+		cached, err := s.db.TokenGet(appID)
+		if err != nil {
+			return "", fmt.Errorf("read cached token: %w", err)
+		}
+		if cached != nil && time.Now().Unix()+60 < cached.Expiry {
+			return cached.AccessToken, nil
+		}
 	}
 
 	app, err := s.db.OAuthAppGet(appID)

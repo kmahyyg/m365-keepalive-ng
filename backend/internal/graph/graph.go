@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -64,7 +65,7 @@ var Catalog = []CatalogEntry{
 	// Read-write: Files.ReadWrite.All
 	{Key: "file_upload_delete", Description: "Upload and delete a file on OneDrive", EndpointTemplate: "/users/{userId}/drive/root", Permission: "Files.ReadWrite.All", Method: "MULTI", IsComplex: true, RunFunc: fileUploadDelete},
 	// Read-write: Mail.Send
-	{Key: "mail_send_self", Description: "Send an email to self", EndpointTemplate: "/users/{userId}/sendMail", Permission: "Mail.Send", Method: "MULTI", IsComplex: true, RunFunc: mailSendSelf},
+	{Key: "mail_send_self", Description: "Send an email to sehttp://localhost:18080/configlf", EndpointTemplate: "/users/{userId}/sendMail", Permission: "Mail.Send", Method: "MULTI", IsComplex: true, RunFunc: mailSendSelf},
 }
 
 // catalogByKey is a lookup map built at init time.
@@ -79,6 +80,11 @@ var catalogByKey = func() map[string]CatalogEntry {
 // TokenSourcer is the interface the graph client uses to get access tokens.
 type TokenSourcer interface {
 	TokenSource(appID string) (string, error)
+}
+
+// FreshTokenSourcer can bypass the token cache.
+type FreshTokenSourcer interface {
+	TokenSourceFresh(appID string) (string, error)
 }
 
 // Client executes Graph API tasks.
@@ -112,27 +118,86 @@ func FilterValidAPIKeys(keys []string) []string {
 	return filtered
 }
 
+// RunnableAPISummary describes the selected APIs that can run with an app token.
+type RunnableAPISummary struct {
+	RunnableKeys       []string
+	GrantedPermissions []string
+	MissingPermissions []string
+	RefreshedToken     bool
+}
+
 // RunnableAPIKeys returns selected APIs whose required application permission is present in the token.
 func (c *Client) RunnableAPIKeys(appID string, selectedKeys []string) ([]string, error) {
-	token, err := c.ts.TokenSource(appID)
-	if err != nil {
-		return nil, fmt.Errorf("get token: %w", err)
-	}
-	roles, err := tokenApplicationRoles(token)
+	summary, err := c.RunnableAPISummary(appID, selectedKeys)
 	if err != nil {
 		return nil, err
 	}
-	runnable := make([]string, 0, len(selectedKeys))
+	return summary.RunnableKeys, nil
+}
+
+// RunnableAPISummary returns runnable APIs plus permission diagnostics for selected APIs.
+func (c *Client) RunnableAPISummary(appID string, selectedKeys []string) (RunnableAPISummary, error) {
+	token, err := c.ts.TokenSource(appID)
+	if err != nil {
+		return RunnableAPISummary{}, fmt.Errorf("get token: %w", err)
+	}
+	summary, err := runnableAPISummaryFromToken(token, selectedKeys)
+	if err != nil {
+		return RunnableAPISummary{}, err
+	}
+	if len(summary.RunnableKeys) > 0 {
+		return summary, nil
+	}
+
+	freshSource, ok := c.ts.(FreshTokenSourcer)
+	if !ok {
+		return summary, nil
+	}
+	freshToken, err := freshSource.TokenSourceFresh(appID)
+	if err != nil {
+		return RunnableAPISummary{}, fmt.Errorf("refresh token: %w", err)
+	}
+	freshSummary, err := runnableAPISummaryFromToken(freshToken, selectedKeys)
+	if err != nil {
+		return RunnableAPISummary{}, err
+	}
+	freshSummary.RefreshedToken = true
+	return freshSummary, nil
+}
+
+func runnableAPISummaryFromToken(token string, selectedKeys []string) (RunnableAPISummary, error) {
+	roles, err := tokenApplicationRoles(token)
+	if err != nil {
+		return RunnableAPISummary{}, err
+	}
+	summary := RunnableAPISummary{
+		RunnableKeys:       make([]string, 0, len(selectedKeys)),
+		GrantedPermissions: sortedPermissions(roles),
+		MissingPermissions: make([]string, 0),
+	}
+	missingPermissions := make(map[string]bool)
 	for _, key := range selectedKeys {
 		entry, ok := catalogByKey[key]
 		if !ok {
 			continue
 		}
 		if roles[entry.Permission] {
-			runnable = append(runnable, key)
+			summary.RunnableKeys = append(summary.RunnableKeys, key)
+		} else {
+			missingPermissions[entry.Permission] = true
 		}
 	}
-	return runnable, nil
+	summary.MissingPermissions = sortedPermissions(missingPermissions)
+	return summary, nil
+}
+
+func sortedPermissions(permissions map[string]bool) []string {
+	result := make([]string, 0, len(permissions))
+	for permission := range permissions {
+		result = append(result, permission)
+	}
+	sort.Strings(result)
+	return result
 }
 
 // RunTaskAPI executes one selected Graph API for an app-targeted task and logs the result.

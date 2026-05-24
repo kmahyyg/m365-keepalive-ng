@@ -171,16 +171,23 @@ func (s *Scheduler) runWorker(ctx context.Context, taskID string) {
 			s.schedLogger.Error("scheduler", "no selected APIs", map[string]any{"task_id": taskID, "app_id": app.ID})
 			continue
 		}
-		runnableAPIKeys, err := s.client.RunnableAPIKeys(app.ID, cfg.SelectedAPIKeys)
+		runnableSummary, err := s.client.RunnableAPISummary(app.ID, cfg.SelectedAPIKeys)
 		if err != nil {
 			s.schedLogger.Error("scheduler", "load runnable APIs failed", map[string]any{"task_id": taskID, "app_id": app.ID, "error": err.Error()})
 			continue
 		}
-		if len(runnableAPIKeys) == 0 {
-			s.schedLogger.Error("scheduler", "no runnable APIs", map[string]any{"task_id": taskID, "app_id": app.ID, "selected_api_keys": cfg.SelectedAPIKeys})
+		if len(runnableSummary.RunnableKeys) == 0 {
+			s.schedLogger.Error("scheduler", "no runnable APIs", map[string]any{
+				"task_id":             taskID,
+				"app_id":              app.ID,
+				"selected_api_keys":   cfg.SelectedAPIKeys,
+				"granted_permissions": runnableSummary.GrantedPermissions,
+				"missing_permissions": runnableSummary.MissingPermissions,
+				"refreshed_token":     runnableSummary.RefreshedToken,
+			})
 			continue
 		}
-		apiKey := runnableAPIKeys[rand.IntN(len(runnableAPIKeys))]
+		apiKey := runnableSummary.RunnableKeys[rand.IntN(len(runnableSummary.RunnableKeys))]
 		jitterSeconds := randomScheduledTaskJitterSeconds()
 		s.schedLogger.Scheduler("job_start", map[string]any{"task_id": taskID, "app_id": app.ID, "api_key": apiKey, "jitter_seconds": jitterSeconds})
 		jitter := time.NewTimer(time.Duration(jitterSeconds) * time.Second)
