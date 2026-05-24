@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -28,8 +29,9 @@ import (
 var staticFiles embed.FS
 
 func main() {
-	port := flag.Int("port", 18080, "HTTP listen port")
+	listen := flag.String("listen", "127.0.0.1:18080", "HTTP listen address, for example 127.0.0.1:18080 or 0.0.0.0:18080")
 	dbPath := flag.String("db", defaultDBPath(), "SQLite database path")
+	noBrowser := flag.Bool("no-browser", false, "Do not open the default browser on startup")
 	flag.Parse()
 
 	database, err := db.Open(*dbPath)
@@ -74,18 +76,20 @@ func main() {
 		fileServer.ServeHTTP(w, req)
 	})
 
-	addr := fmt.Sprintf(":%d", *port)
-	appURL := fmt.Sprintf("http://localhost:%d", *port)
+	appURL := browserURL(*listen)
 
-	fmt.Printf("m365keepalive starting on %s\n", appURL)
+	fmt.Printf("m365keepalive listening on http://%s\n", *listen)
+	fmt.Printf("m365keepalive local URL: %s\n", appURL)
 
-	// Open browser after a short delay to let the server start
-	go func() {
-		time.Sleep(500 * time.Millisecond)
-		openBrowser(appURL)
-	}()
+	if !*noBrowser {
+		// Open browser after a short delay to let the server start
+		go func() {
+			time.Sleep(500 * time.Millisecond)
+			openBrowser(appURL)
+		}()
+	}
 
-	if err := http.ListenAndServe(addr, r); err != nil {
+	if err := http.ListenAndServe(*listen, r); err != nil {
 		appLogger.Error("startup", "server error", map[string]any{"error": err.Error()})
 		os.Exit(1)
 	}
@@ -110,4 +114,15 @@ func openBrowser(url string) {
 		cmd = exec.Command("xdg-open", url)
 	}
 	_ = cmd.Start()
+}
+
+func browserURL(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "http://" + listen
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" || host == "[::]" {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }

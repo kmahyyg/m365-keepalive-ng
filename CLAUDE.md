@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 make build          # Full build: frontend (pnpm install + vite build) then Go binary -> bin/m365keepalive
 make frontend       # Build frontend only, copies dist -> backend/static
 make backend        # Build Go binary only (assumes backend/static exists)
-make dev-backend    # Run backend with `go run .` (serves on :18080)
+make dev-backend    # Run backend with `go run .` (serves on 127.0.0.1:18080)
 make clean          # Remove all build artifacts
 ```
 
@@ -19,7 +19,7 @@ cd frontend && pnpm dev
 
 Backend CLI flags (defaults shown):
 ```sh
-./bin/m365keepalive --port 18080 --db ~/.m365keepalive/data.db
+./bin/m365keepalive --listen 127.0.0.1:18080 --db ~/.m365keepalive/data.db --no-browser=false
 ```
 
 Run the one existing backend test:

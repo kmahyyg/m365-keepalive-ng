@@ -34,10 +34,12 @@ This runs `pnpm install && pnpm run build` for the frontend, then `go build` for
 ```sh
 ./bin/m365keepalive
 # or with custom options:
-./bin/m365keepalive --port 18080 --db ~/.m365keepalive/data.db
+./bin/m365keepalive --listen 127.0.0.1:18080 --db ~/.m365keepalive/data.db
+# allow access from other devices on your internal network:
+./bin/m365keepalive --listen 0.0.0.0:18080 --no-browser
 ```
 
-The app opens your default browser at `http://localhost:18080` on startup.
+By default, the app only listens on `127.0.0.1:18080`. Use `--listen 0.0.0.0:18080` to make it reachable from other devices on your internal network. The app opens your default browser at `http://localhost:18080` on startup unless `--no-browser` is specified.
 
 ## First-Run Setup
 
