@@ -3,7 +3,6 @@ package scheduler
 import (
 	"fmt"
 	"sync"
-	"time"
 
 	"m365dev-keepalive-ng/internal/db"
 	"m365dev-keepalive-ng/internal/graph"
@@ -86,14 +85,14 @@ func (s *Scheduler) UpdateTask(t *db.Task) error {
 	return nil
 }
 
-// NextRuns returns the next scheduled run time for each registered task.
-func (s *Scheduler) NextRuns() map[string]time.Time {
+// NextRuns returns the next scheduled run time (unix epoch seconds) for each registered task.
+func (s *Scheduler) NextRuns() map[string]int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	result := make(map[string]time.Time, len(s.jobs))
+	result := make(map[string]int64, len(s.jobs))
 	for taskID, entryID := range s.jobs {
 		entry := s.c.Entry(entryID)
-		result[taskID] = entry.Next
+		result[taskID] = entry.Next.Unix()
 	}
 	return result
 }

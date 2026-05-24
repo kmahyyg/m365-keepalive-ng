@@ -135,7 +135,7 @@ func (c *Client) RunTaskByID(taskID string) error {
 	if err := c.RunTask(task); err != nil {
 		return err
 	}
-	return c.db.TaskSetLastRun(taskID, time.Now())
+	return c.db.TaskSetLastRun(taskID, time.Now().Unix())
 }
 
 // MarshalCatalog returns the catalog as JSON-serializable slice.

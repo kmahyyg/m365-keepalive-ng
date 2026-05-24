@@ -43,7 +43,7 @@ func (s *Service) TokenSource(appID string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read cached token: %w", err)
 	}
-	if cached != nil && time.Now().Add(60*time.Second).Before(cached.Expiry) {
+	if cached != nil && time.Now().Unix()+60 < cached.Expiry {
 		return cached.AccessToken, nil
 	}
 
@@ -64,14 +64,14 @@ func (s *Service) TokenSource(appID string) (string, error) {
 		AppID:       appID,
 		AccessToken: token,
 		Expiry:      expiry,
-		UpdatedAt:   time.Now(),
+		UpdatedAt:   time.Now().Unix(),
 	}); err != nil {
 		return "", fmt.Errorf("cache token: %w", err)
 	}
 	return token, nil
 }
 
-func fetchToken(tenantID, clientID, clientSecret string) (string, time.Time, error) {
+func fetchToken(tenantID, clientID, clientSecret string) (string, int64, error) {
 	tokenURL := fmt.Sprintf("https://login.microsoftonline.com/%s/oauth2/v2.0/token", tenantID)
 
 	form := url.Values{}
@@ -82,27 +82,27 @@ func fetchToken(tenantID, clientID, clientSecret string) (string, time.Time, err
 
 	resp, err := http.PostForm(tokenURL, form)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("token request: %w", err)
+		return "", 0, fmt.Errorf("token request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("read token response: %w", err)
+		return "", 0, fmt.Errorf("read token response: %w", err)
 	}
 
 	var tr tokenResponse
 	if err := json.Unmarshal(body, &tr); err != nil {
-		return "", time.Time{}, fmt.Errorf("parse token response: %w", err)
+		return "", 0, fmt.Errorf("parse token response: %w", err)
 	}
 	if tr.Error != "" {
-		return "", time.Time{}, fmt.Errorf("token error %s: %s", tr.Error, tr.ErrorDesc)
+		return "", 0, fmt.Errorf("token error %s: %s", tr.Error, tr.ErrorDesc)
 	}
 	if tr.AccessToken == "" {
-		return "", time.Time{}, fmt.Errorf("empty access token in response")
+		return "", 0, fmt.Errorf("empty access token in response")
 	}
 
-	expiry := time.Now().Add(time.Duration(tr.ExpiresIn) * time.Second)
+	expiry := time.Now().Unix() + int64(tr.ExpiresIn)
 	return tr.AccessToken, expiry, nil
 }
 

@@ -181,12 +181,12 @@ func (s *Server) authLogout(w http.ResponseWriter, r *http.Request) {
 // --- oauth-apps handlers ---
 
 type oauthAppResponse struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	TenantID  string    `json:"tenant_id"`
-	ClientID  string    `json:"client_id"`
-	UserID    string    `json:"user_id"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	TenantID  string `json:"tenant_id"`
+	ClientID  string `json:"client_id"`
+	UserID    string `json:"user_id"`
+	CreatedAt uint64 `json:"created_at"`
 }
 
 func appToResponse(a *db.OAuthApp) oauthAppResponse {
@@ -196,7 +196,7 @@ func appToResponse(a *db.OAuthApp) oauthAppResponse {
 		TenantID:  a.TenantID,
 		ClientID:  a.ClientID,
 		UserID:    a.UserID,
-		CreatedAt: a.CreatedAt,
+		CreatedAt: uint64(a.CreatedAt),
 	}
 }
 
@@ -236,7 +236,7 @@ func (s *Server) createOAuthApp(w http.ResponseWriter, r *http.Request) {
 		ClientID:     body.ClientID,
 		ClientSecret: body.ClientSecret,
 		UserID:       body.UserID,
-		CreatedAt:    time.Now().UTC(),
+		CreatedAt:    time.Now().Unix(),
 	}
 	if err := s.db.OAuthAppCreate(app); err != nil {
 		writeError(w, http.StatusInternalServerError, "db error")
@@ -280,24 +280,29 @@ func (s *Server) graphCatalog(w http.ResponseWriter, r *http.Request) {
 // --- task handlers ---
 
 type taskResponse struct {
-	ID         string     `json:"id"`
-	AppID      string     `json:"app_id"`
-	APIKey     string     `json:"api_key"`
-	CronExpr   string     `json:"cron_expr"`
-	Enabled    bool       `json:"enabled"`
-	LastRunAt  *time.Time `json:"last_run_at"`
-	CreatedAt  time.Time  `json:"created_at"`
+	ID        string  `json:"id"`
+	AppID     string  `json:"app_id"`
+	APIKey    string  `json:"api_key"`
+	CronExpr  string  `json:"cron_expr"`
+	Enabled   bool    `json:"enabled"`
+	LastRunAt *uint64 `json:"last_run_at"`
+	CreatedAt uint64  `json:"created_at"`
 }
 
 func taskToResponse(t *db.Task) taskResponse {
+	var lastRunAt *uint64
+	if t.LastRunAt != nil {
+		v := uint64(*t.LastRunAt)
+		lastRunAt = &v
+	}
 	return taskResponse{
 		ID:        t.ID,
 		AppID:     t.AppID,
 		APIKey:    t.APIKey,
 		CronExpr:  t.CronExpr,
 		Enabled:   t.Enabled,
-		LastRunAt: t.LastRunAt,
-		CreatedAt: t.CreatedAt,
+		LastRunAt: lastRunAt,
+		CreatedAt: uint64(t.CreatedAt),
 	}
 }
 
@@ -348,7 +353,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		APIKey:    body.APIKey,
 		CronExpr:  body.CronExpr,
 		Enabled:   enabled,
-		CreatedAt: time.Now().UTC(),
+		CreatedAt: time.Now().Unix(),
 	}
 	if err := s.db.TaskCreate(task); err != nil {
 		writeError(w, http.StatusInternalServerError, "db error")

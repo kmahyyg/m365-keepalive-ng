@@ -93,7 +93,7 @@
 							<td class="font-mono text-xs">{app.tenant_id}</td>
 							<td class="font-mono text-xs">{app.client_id}</td>
 							<td class="text-xs">{app.user_id}</td>
-							<td class="text-xs">{new Date(app.created_at).toLocaleDateString()}</td>
+							<td class="text-xs">{new Date(app.created_at * 1000).toLocaleDateString()}</td>
 							<td class="space-x-1">
 								<button class="btn btn-xs btn-outline" onclick={() => testApp(app.id)}>Test</button>
 								<button class="btn btn-xs btn-error btn-outline" onclick={() => deleteApp(app.id)}>Delete</button>

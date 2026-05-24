@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -28,14 +27,14 @@ CREATE TABLE IF NOT EXISTS oauth_apps (
     client_id     TEXT NOT NULL,
     client_secret TEXT NOT NULL,
     user_id       TEXT NOT NULL,
-    created_at    DATETIME NOT NULL
+    created_at    INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS oauth_tokens (
     app_id       TEXT PRIMARY KEY REFERENCES oauth_apps(id) ON DELETE CASCADE,
     access_token TEXT NOT NULL,
-    expiry       DATETIME NOT NULL,
-    updated_at   DATETIME NOT NULL
+    expiry       INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS tasks (
@@ -44,8 +43,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     api_key     TEXT NOT NULL,
     cron_expr   TEXT NOT NULL,
     enabled     INTEGER NOT NULL DEFAULT 1,
-    last_run_at DATETIME,
-    created_at  DATETIME NOT NULL
+    last_run_at INTEGER,
+    created_at  INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS activity_logs (
@@ -73,33 +72,7 @@ func Open(dbPath string) (*DB, error) {
 	if _, err := sqlDB.Exec(schema); err != nil {
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
-	if err := migrateActivityLogs(sqlDB); err != nil {
-		return nil, fmt.Errorf("migrate activity_logs: %w", err)
-	}
 	return &DB{sqlDB}, nil
-}
-
-// migrateActivityLogs converts ts column from DATETIME text to unix epoch integer.
-func migrateActivityLogs(sqlDB *sql.DB) error {
-	var colType string
-	row := sqlDB.QueryRow(`SELECT type FROM pragma_table_info('activity_logs') WHERE name='ts'`)
-	if err := row.Scan(&colType); err != nil {
-		return nil
-	}
-	if colType == "INTEGER" {
-		return nil
-	}
-	_, err := sqlDB.Exec(`
-		DROP TABLE IF EXISTS activity_logs;
-		CREATE TABLE activity_logs (
-			id         INTEGER PRIMARY KEY AUTOINCREMENT,
-			ts         INTEGER NOT NULL,
-			level      TEXT NOT NULL,
-			event_type TEXT NOT NULL,
-			payload    TEXT NOT NULL
-		);
-	`)
-	return err
 }
 
 // --- app_config ---
@@ -132,7 +105,7 @@ type OAuthApp struct {
 	ClientID     string
 	ClientSecret string
 	UserID       string
-	CreatedAt    time.Time
+	CreatedAt    int64 // unix epoch seconds
 }
 
 func (d *DB) OAuthAppCreate(a *OAuthApp) error {
@@ -181,8 +154,8 @@ func (d *DB) OAuthAppDelete(id string) error {
 type OAuthToken struct {
 	AppID       string
 	AccessToken string
-	Expiry      time.Time
-	UpdatedAt   time.Time
+	Expiry      int64 // unix epoch seconds
+	UpdatedAt   int64 // unix epoch seconds
 }
 
 func (d *DB) TokenUpsert(t *OAuthToken) error {
@@ -208,13 +181,13 @@ func (d *DB) TokenGet(appID string) (*OAuthToken, error) {
 // --- tasks ---
 
 type Task struct {
-	ID         string
-	AppID      string
-	APIKey     string
-	CronExpr   string
-	Enabled    bool
-	LastRunAt  *time.Time
-	CreatedAt  time.Time
+	ID        string
+	AppID     string
+	APIKey    string
+	CronExpr  string
+	Enabled   bool
+	LastRunAt *int64 // unix epoch seconds, nil if never run
+	CreatedAt int64  // unix epoch seconds
 }
 
 func (d *DB) TaskCreate(t *Task) error {
@@ -265,8 +238,8 @@ func (d *DB) TaskUpdate(id, cronExpr string, enabled bool) error {
 	return err
 }
 
-func (d *DB) TaskSetLastRun(id string, t time.Time) error {
-	_, err := d.Exec(`UPDATE tasks SET last_run_at=? WHERE id=?`, t, id)
+func (d *DB) TaskSetLastRun(id string, ts int64) error {
+	_, err := d.Exec(`UPDATE tasks SET last_run_at=? WHERE id=?`, ts, id)
 	return err
 }
 

@@ -118,7 +118,7 @@
 									{task.enabled ? 'enabled' : 'disabled'}
 								</span>
 							</td>
-							<td class="text-xs">{task.last_run_at ? new Date(task.last_run_at).toLocaleString() : 'never'}</td>
+							<td class="text-xs">{task.last_run_at ? new Date(task.last_run_at * 1000).toLocaleString() : 'never'}</td>
 							<td class="space-x-1">
 								<button class="btn btn-xs btn-outline" onclick={() => runTask(task.id)}>Run</button>
 								<button class="btn btn-xs btn-outline {task.enabled ? 'btn-warning' : 'btn-success'}" onclick={() => toggleTask(task.id, task.enabled)}>

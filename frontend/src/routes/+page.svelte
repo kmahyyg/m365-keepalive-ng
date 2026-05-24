@@ -76,7 +76,7 @@
 								<tbody>
 									{#each entries as e}
 										<tr>
-											<td class="text-xs">{new Date(e.ts).toLocaleString()}</td>
+											<td class="text-xs">{new Date(e.ts * 1000).toLocaleString()}</td>
 											<td><span class="badge badge-ghost badge-sm">{e.event_type}</span></td>
 											<td><span class="badge badge-sm {e.level === 'error' ? 'badge-error' : 'badge-success'}">{e.level}</span></td>
 										</tr>
@@ -98,7 +98,7 @@
 							{#each nextRuns as [id, ts]}
 								<li class="flex justify-between text-sm">
 									<span class="font-medium">{taskMap[id]?.api_key ?? id}</span>
-									<span class="text-base-content/60">{new Date(ts).toLocaleString()}</span>
+									<span class="text-base-content/60">{new Date(ts * 1000).toLocaleString()}</span>
 								</li>
 							{/each}
 						</ul>

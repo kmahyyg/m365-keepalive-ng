@@ -4,7 +4,7 @@ export interface OAuthApp {
 	tenant_id: string;
 	client_id: string;
 	user_id: string;
-	created_at: string;
+	created_at: number;
 }
 
 export interface Task {
@@ -13,8 +13,8 @@ export interface Task {
 	api_key: string;
 	cron_expr: string;
 	enabled: boolean;
-	last_run_at: string | null;
-	created_at: string;
+	last_run_at: number | null;
+	created_at: number;
 }
 
 export interface CatalogEntry {
@@ -40,7 +40,7 @@ export interface LogsResponse {
 }
 
 export interface StatusResponse {
-	next_runs: Record<string, string>;
+	next_runs: Record<string, number>;
 }
 
 export interface AuthStatus {
