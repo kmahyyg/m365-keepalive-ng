@@ -25,7 +25,7 @@ func New(database *db.DB) *Logger {
 func (l *Logger) write(level, eventType string, payload map[string]any) {
 	data, _ := json.Marshal(payload)
 	_ = l.db.LogInsert(&db.LogEntry{
-		Ts:        time.Now().UTC(),
+		Ts:        time.Now().Unix(),
 		Level:     level,
 		EventType: eventType,
 		Payload:   string(data),

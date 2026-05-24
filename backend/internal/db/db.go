@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 
 CREATE TABLE IF NOT EXISTS activity_logs (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts         DATETIME NOT NULL,
+    ts         INTEGER NOT NULL,
     level      TEXT NOT NULL,
     event_type TEXT NOT NULL,
     payload    TEXT NOT NULL
@@ -73,7 +73,33 @@ func Open(dbPath string) (*DB, error) {
 	if _, err := sqlDB.Exec(schema); err != nil {
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
+	if err := migrateActivityLogs(sqlDB); err != nil {
+		return nil, fmt.Errorf("migrate activity_logs: %w", err)
+	}
 	return &DB{sqlDB}, nil
+}
+
+// migrateActivityLogs converts ts column from DATETIME text to unix epoch integer.
+func migrateActivityLogs(sqlDB *sql.DB) error {
+	var colType string
+	row := sqlDB.QueryRow(`SELECT type FROM pragma_table_info('activity_logs') WHERE name='ts'`)
+	if err := row.Scan(&colType); err != nil {
+		return nil
+	}
+	if colType == "INTEGER" {
+		return nil
+	}
+	_, err := sqlDB.Exec(`
+		DROP TABLE IF EXISTS activity_logs;
+		CREATE TABLE activity_logs (
+			id         INTEGER PRIMARY KEY AUTOINCREMENT,
+			ts         INTEGER NOT NULL,
+			level      TEXT NOT NULL,
+			event_type TEXT NOT NULL,
+			payload    TEXT NOT NULL
+		);
+	`)
+	return err
 }
 
 // --- app_config ---
@@ -252,11 +278,11 @@ func (d *DB) TaskDelete(id string) error {
 // --- activity_logs ---
 
 type LogEntry struct {
-	ID        int64
-	Ts        time.Time
-	Level     string
-	EventType string
-	Payload   string // JSON
+	ID        int64  `json:"id"`
+	Ts        int64  `json:"ts"` // unix epoch seconds
+	Level     string `json:"level"`
+	EventType string `json:"event_type"`
+	Payload   string `json:"payload"`
 }
 
 func (d *DB) LogInsert(e *LogEntry) error {

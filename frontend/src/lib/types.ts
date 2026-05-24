@@ -26,7 +26,7 @@ export interface CatalogEntry {
 
 export interface LogEntry {
 	id: number;
-	ts: string;
+	ts: number;
 	level: 'info' | 'error';
 	event_type: string;
 	payload: string;

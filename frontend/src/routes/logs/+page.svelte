@@ -85,7 +85,7 @@
 				<tbody>
 					{#each entries as e}
 						<tr>
-							<td class="text-xs whitespace-nowrap">{new Date(e.ts).toLocaleString()}</td>
+							<td class="text-xs whitespace-nowrap">{new Date(e.ts * 1000).toLocaleString()}</td>
 							<td>
 								<span class="badge badge-sm {e.level === 'error' ? 'badge-error' : 'badge-success'}">
 									{e.level}
