@@ -25,7 +25,7 @@ type Server struct {
 	oauth     *oauth.Service
 	graph     *graph.Client
 	scheduler *scheduler.Scheduler
-	log       *logger.Logger
+	auditLogger *logger.Logger
 }
 
 func NewServer(
@@ -37,12 +37,12 @@ func NewServer(
 	auditLogger *logger.Logger,
 ) *Server {
 	return &Server{
-		db:        database,
-		auth:      authSvc,
-		oauth:     oauthSvc,
-		graph:     graphClient,
-		scheduler: sched,
-		log:       auditLogger,
+		db:          database,
+		auth:        authSvc,
+		oauth:       oauthSvc,
+		graph:       graphClient,
+		scheduler:   sched,
+		auditLogger: auditLogger,
 	}
 }
 
@@ -147,7 +147,7 @@ func (s *Server) authSetup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.log.UserAction("setup", nil)
+	s.auditLogger.UserAction("setup", nil)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -161,13 +161,13 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	token, err := s.auth.Login(body.Password)
 	if err != nil {
-		s.log.UserAction("login_failed", nil)
+		s.auditLogger.UserAction("login_failed", nil)
 		writeError(w, http.StatusUnauthorized, "invalid password")
 		return
 	}
 	expiry := time.Now().Add(24 * time.Hour)
 	http.SetCookie(w, auth.SessionCookie(token, expiry))
-	s.log.UserAction("login", nil)
+	s.auditLogger.UserAction("login", nil)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -175,7 +175,7 @@ func (s *Server) authLogout(w http.ResponseWriter, r *http.Request) {
 	token := auth.TokenFromRequest(r)
 	_ = s.auth.Logout(token)
 	http.SetCookie(w, auth.ClearCookie())
-	s.log.UserAction("logout", nil)
+	s.auditLogger.UserAction("logout", nil)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -243,7 +243,7 @@ func (s *Server) createOAuthApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "db error")
 		return
 	}
-	s.log.UserAction("app_created", map[string]any{"app_id": app.ID, "name": app.Name})
+	s.auditLogger.UserAction("app_created", map[string]any{"app_id": app.ID, "name": app.Name})
 	writeJSON(w, http.StatusCreated, appToResponse(app))
 }
 
@@ -258,7 +258,7 @@ func (s *Server) deleteOAuthApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "db error")
 		return
 	}
-	s.log.UserAction("app_deleted", map[string]any{"app_id": id})
+	s.auditLogger.UserAction("app_deleted", map[string]any{"app_id": id})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -268,7 +268,7 @@ func (s *Server) testOAuthApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	s.log.UserAction("app_tested", map[string]any{"app_id": id, "result": "ok"})
+	s.auditLogger.UserAction("app_tested", map[string]any{"app_id": id, "result": "ok"})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -365,7 +365,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		_ = s.db.TaskDelete(task.ID)
 		return
 	}
-	s.log.UserAction("task_created", map[string]any{"task_id": task.ID, "api_key": task.APIKey})
+	s.auditLogger.UserAction("task_created", map[string]any{"task_id": task.ID, "api_key": task.APIKey})
 	writeJSON(w, http.StatusCreated, taskToResponse(task))
 }
 
@@ -398,7 +398,7 @@ func (s *Server) updateTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid cron expression: "+err.Error())
 		return
 	}
-	s.log.UserAction("task_updated", map[string]any{"task_id": id})
+	s.auditLogger.UserAction("task_updated", map[string]any{"task_id": id})
 	writeJSON(w, http.StatusOK, taskToResponse(task))
 }
 
@@ -414,7 +414,7 @@ func (s *Server) deleteTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "db error")
 		return
 	}
-	s.log.UserAction("task_deleted", map[string]any{"task_id": id})
+	s.auditLogger.UserAction("task_deleted", map[string]any{"task_id": id})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -424,7 +424,7 @@ func (s *Server) runTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	s.log.UserAction("task_run_manual", map[string]any{"task_id": id})
+	s.auditLogger.UserAction("task_run_manual", map[string]any{"task_id": id})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -467,7 +467,7 @@ func (s *Server) cleanupLogs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "db error")
 		return
 	}
-	s.log.UserAction("logs_cleanup", map[string]any{"deleted": deleted})
+	s.auditLogger.UserAction("logs_cleanup", map[string]any{"deleted": deleted})
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted})
 }
 
