@@ -16,25 +16,53 @@ const graphBase = "https://graph.microsoft.com/v1.0"
 
 // CatalogEntry describes a predefined Graph API task.
 type CatalogEntry struct {
-	Key         string `json:"key"`
-	Description string `json:"description"`
-	// EndpointTemplate may contain {userId} which is substituted at runtime.
+	Key              string `json:"key"`
+	Description      string `json:"description"`
 	EndpointTemplate string `json:"endpoint_template"`
 	Permission       string `json:"permission"`
+	Method           string `json:"method"`
+	IsComplex        bool   `json:"is_complex"`
+	// RunFunc is called for complex multi-step tasks. Not serialized.
+	RunFunc func(c *Client, app *db.OAuthApp, token string) apiResult `json:"-"`
 }
 
 // Catalog is the full list of supported Graph API tasks.
 var Catalog = []CatalogEntry{
-	{Key: "user_get", Description: "Get user profile", EndpointTemplate: "/users/{userId}", Permission: "User.Read.All"},
-	{Key: "users_list", Description: "List all users", EndpointTemplate: "/users?$top=10", Permission: "User.Read.All"},
-	{Key: "mail_list", Description: "List user messages", EndpointTemplate: "/users/{userId}/messages?$top=10", Permission: "Mail.Read"},
-	{Key: "mail_folders", Description: "List mail folders", EndpointTemplate: "/users/{userId}/mailFolders", Permission: "Mail.Read"},
-	{Key: "calendar_events", Description: "List calendar events", EndpointTemplate: "/users/{userId}/events?$top=10", Permission: "Calendars.Read"},
-	{Key: "onedrive_root", Description: "List OneDrive root", EndpointTemplate: "/users/{userId}/drive/root/children", Permission: "Files.Read.All"},
-	{Key: "onedrive_recent", Description: "List recent files", EndpointTemplate: "/users/{userId}/drive/recent", Permission: "Files.Read.All"},
-	{Key: "teams_list", Description: "List all teams", EndpointTemplate: "/teams?$top=10", Permission: "Team.ReadBasic.All"},
-	{Key: "sites_list", Description: "List SharePoint sites", EndpointTemplate: "/sites?search=*", Permission: "Sites.Read.All"},
-	{Key: "groups_list", Description: "List groups", EndpointTemplate: "/groups?$top=10", Permission: "Group.Read.All"},
+	// Read-only: User.Read.All
+	{Key: "user_get", Description: "Get user profile", EndpointTemplate: "/users/{userId}", Permission: "User.Read.All", Method: "GET"},
+	{Key: "users_list", Description: "List all users", EndpointTemplate: "/users?$top=10", Permission: "User.Read.All", Method: "GET"},
+	// Read-only: Mail.Read
+	{Key: "mail_list", Description: "List user messages", EndpointTemplate: "/users/{userId}/messages?$top=10", Permission: "Mail.Read", Method: "GET"},
+	{Key: "mail_folders", Description: "List mail folders", EndpointTemplate: "/users/{userId}/mailFolders", Permission: "Mail.Read", Method: "GET"},
+	// Read-only: Calendars.Read
+	{Key: "calendar_events", Description: "List calendar events", EndpointTemplate: "/users/{userId}/events?$top=10", Permission: "Calendars.Read", Method: "GET"},
+	// Read-only: Files.Read.All
+	{Key: "onedrive_root", Description: "List OneDrive root", EndpointTemplate: "/users/{userId}/drive/root/children", Permission: "Files.Read.All", Method: "GET"},
+	{Key: "onedrive_recent", Description: "List recent files", EndpointTemplate: "/users/{userId}/drive/recent", Permission: "Files.Read.All", Method: "GET"},
+	// Read-only: Team.ReadBasic.All
+	{Key: "teams_list", Description: "List all teams", EndpointTemplate: "/teams?$top=10", Permission: "Team.ReadBasic.All", Method: "GET"},
+	// Read-only: Sites.Read.All
+	{Key: "sites_list", Description: "List SharePoint sites", EndpointTemplate: "/sites?search=*", Permission: "Sites.Read.All", Method: "GET"},
+	// Read-only: Group.Read.All
+	{Key: "groups_list", Description: "List groups", EndpointTemplate: "/groups?$top=10", Permission: "Group.Read.All", Method: "GET"},
+	// Read-only: Contacts.Read
+	{Key: "contacts_list", Description: "List user contacts", EndpointTemplate: "/users/{userId}/contacts?$top=10", Permission: "Contacts.Read", Method: "GET"},
+	// Read-only: Directory.Read.All
+	{Key: "directory_roles", Description: "List directory roles", EndpointTemplate: "/directoryRoles", Permission: "Directory.Read.All", Method: "GET"},
+	// Read-only: MailboxSettings.Read
+	{Key: "mailbox_settings", Description: "Get mailbox settings", EndpointTemplate: "/users/{userId}/mailboxSettings", Permission: "MailboxSettings.Read", Method: "GET"},
+	// Read-only: Notes.Read.All
+	{Key: "onenote_notebooks", Description: "List OneNote notebooks", EndpointTemplate: "/users/{userId}/onenote/notebooks", Permission: "Notes.Read.All", Method: "GET"},
+	// Read-only: Presence.Read.All
+	{Key: "presence_get", Description: "Get user presence", EndpointTemplate: "/users/{userId}/presence", Permission: "Presence.Read.All", Method: "GET"},
+	// Read-only: People.Read.All
+	{Key: "people_list", Description: "List relevant people", EndpointTemplate: "/users/{userId}/people?$top=10", Permission: "People.Read.All", Method: "GET"},
+	// Read-write: Tasks.ReadWrite
+	{Key: "todo_create_delete", Description: "Create and delete a To Do task", EndpointTemplate: "/users/{userId}/todo/lists", Permission: "Tasks.ReadWrite", Method: "MULTI", IsComplex: true, RunFunc: todoCreateDelete},
+	// Read-write: Files.ReadWrite.All
+	{Key: "file_upload_delete", Description: "Upload and delete a file on OneDrive", EndpointTemplate: "/users/{userId}/drive/root", Permission: "Files.ReadWrite.All", Method: "MULTI", IsComplex: true, RunFunc: fileUploadDelete},
+	// Read-write: Mail.Send
+	{Key: "mail_send_self", Description: "Send an email to self", EndpointTemplate: "/users/{userId}/sendMail", Permission: "Mail.Send", Method: "MULTI", IsComplex: true, RunFunc: mailSendSelf},
 }
 
 // catalogByKey is a lookup map built at init time.
@@ -74,9 +102,6 @@ func (c *Client) RunTask(task *db.Task) error {
 		return fmt.Errorf("unknown api_key: %s", task.APIKey)
 	}
 
-	endpoint := strings.ReplaceAll(entry.EndpointTemplate, "{userId}", url.PathEscape(app.UserID))
-	fullURL := graphBase + endpoint
-
 	token, err := c.ts.TokenSource(task.AppID)
 	if err != nil {
 		c.apiCallLogger.APICall(logger.APICallInfo{
@@ -84,7 +109,7 @@ func (c *Client) RunTask(task *db.Task) error {
 			AppID:      task.AppID,
 			AppName:    app.Name,
 			APIKey:     task.APIKey,
-			URL:        fullURL,
+			URL:        "",
 			StatusCode: 0,
 			RequestID:  "",
 			Error:      err.Error(),
@@ -94,7 +119,17 @@ func (c *Client) RunTask(task *db.Task) error {
 	}
 
 	start := time.Now()
-	result := doGet(fullURL, token)
+	var result apiResult
+
+	if entry.RunFunc != nil {
+		result = entry.RunFunc(c, app, token)
+	} else {
+		endpoint := strings.ReplaceAll(entry.EndpointTemplate, "{userId}", url.PathEscape(app.UserID))
+		fullURL := graphBase + endpoint
+		result.URL = fullURL
+		result = doRequest(http.MethodGet, fullURL, token, nil, "")
+	}
+
 	elapsed := time.Since(start)
 
 	errMsg := ""
@@ -106,7 +141,7 @@ func (c *Client) RunTask(task *db.Task) error {
 		AppID:      task.AppID,
 		AppName:    app.Name,
 		APIKey:     task.APIKey,
-		URL:        fullURL,
+		URL:        result.URL,
 		StatusCode: result.StatusCode,
 		RequestID:  result.RequestID,
 		Error:      errMsg,
@@ -121,36 +156,87 @@ type apiResult struct {
 	StatusCode int
 	Snippet    string
 	RequestID  string
+	URL        string
 	Err        error
 }
 
-func doGet(fullURL, token string) apiResult {
-	req, err := http.NewRequest(http.MethodGet, fullURL, nil)
+func doRequest(method, fullURL, token string, body io.Reader, contentType string) apiResult {
+	req, err := http.NewRequest(method, fullURL, body)
 	if err != nil {
-		return apiResult{Err: err}
+		return apiResult{URL: fullURL, Err: err}
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	} else if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return apiResult{Err: fmt.Errorf("http request: %w", err)}
+		return apiResult{URL: fullURL, Err: fmt.Errorf("http request: %w", err)}
 	}
 	defer resp.Body.Close()
 
 	requestID := resp.Header.Get("request-id")
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-	snippet := strings.TrimSpace(string(body))
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	snippet := strings.TrimSpace(string(respBody))
 
 	if resp.StatusCode >= 400 {
 		return apiResult{
 			StatusCode: resp.StatusCode,
 			Snippet:    snippet,
 			RequestID:  requestID,
+			URL:        fullURL,
 			Err:        fmt.Errorf("graph %d: %s", resp.StatusCode, snippet),
 		}
 	}
-	return apiResult{StatusCode: resp.StatusCode, Snippet: snippet, RequestID: requestID}
+	return apiResult{StatusCode: resp.StatusCode, Snippet: snippet, RequestID: requestID, URL: fullURL}
+}
+
+func doGet(fullURL, token string) apiResult {
+	return doRequest(http.MethodGet, fullURL, token, nil, "")
+}
+
+// doRequestFull is like doRequest but returns the full response body for parsing.
+func doRequestFull(method, fullURL, token string, body io.Reader, contentType string) (apiResult, []byte) {
+	req, err := http.NewRequest(method, fullURL, body)
+	if err != nil {
+		return apiResult{URL: fullURL, Err: err}, nil
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	} else if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return apiResult{URL: fullURL, Err: fmt.Errorf("http request: %w", err)}, nil
+	}
+	defer resp.Body.Close()
+
+	requestID := resp.Header.Get("request-id")
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20)) // 1MB max
+	snippet := string(respBody)
+	if len(snippet) > 512 {
+		snippet = snippet[:512]
+	}
+	snippet = strings.TrimSpace(snippet)
+
+	if resp.StatusCode >= 400 {
+		return apiResult{
+			StatusCode: resp.StatusCode,
+			Snippet:    snippet,
+			RequestID:  requestID,
+			URL:        fullURL,
+			Err:        fmt.Errorf("graph %d: %s", resp.StatusCode, snippet),
+		}, respBody
+	}
+	return apiResult{StatusCode: resp.StatusCode, Snippet: snippet, RequestID: requestID, URL: fullURL}, respBody
 }
 
 // RunTaskByID loads the task from DB and executes it.

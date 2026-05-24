@@ -22,6 +22,8 @@ export interface CatalogEntry {
 	description: string;
 	endpoint_template: string;
 	permission: string;
+	method: string;
+	is_complex: boolean;
 }
 
 export interface LogEntry {
